@@ -2,8 +2,8 @@
 
 @plugin 'tailwindcss-animate';
 
-/* soft-dark ikut dihitung sebagai dark supaya utility `dark:` tetap jalan */
-@custom-variant dark (&:is(.dark *, .soft-dark *));
+/* soft-dark & natal ikut dihitung sebagai dark supaya utility `dark:` tetap jalan */
+@custom-variant dark (&:is(.dark *, .soft-dark *, .natal *));
 
 @theme {
   --color-background: hsl(var(--background));
@@ -174,6 +174,42 @@
     --chart-3: oklch(0.769 0.188 70.08);
     --chart-4: oklch(0.627 0.265 303.9);
     --chart-5: oklch(0.645 0.246 16.439);
+  }
+
+  /* ====================================================== */
+  /* Natal (mode musiman, lib/seasonal.ts) - basis gelap    */
+  /* hijau pinus, primary merah Natal. Selektor `html.`     */
+  /* sengaja: spesifisitasnya mengalahkan .theme-<aksen>,   */
+  /* jadi mode ini selalu pakai warna Natal apa pun aksen   */
+  /* pilihan user (pilihan user tetap tersimpan & kembali   */
+  /* saat pindah mode).                                     */
+  /* ====================================================== */
+  html.natal {
+    color-scheme: dark;
+    --background: 155 30% 9%;
+    --foreground: 40 30% 94%;
+    --card: 155 28% 12%;
+    --card-foreground: 40 30% 94%;
+    --popover: 155 28% 12%;
+    --popover-foreground: 40 30% 94%;
+    --primary: 355 80% 64%;
+    --primary-foreground: 355 60% 10%;
+    --secondary: 155 22% 17%;
+    --secondary-foreground: 40 30% 94%;
+    --muted: 155 22% 17%;
+    --muted-foreground: 145 12% 68%;
+    --accent: 155 24% 19%;
+    --accent-foreground: 40 30% 94%;
+    --destructive: 0 90% 72%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 155 18% 21%;
+    --input: 155 18% 24%;
+    --ring: 355 80% 64%;
+    --chart-1: oklch(0.65 0.2 25);
+    --chart-2: oklch(0.7 0.16 150);
+    --chart-3: oklch(0.82 0.15 85);
+    --chart-4: oklch(0.65 0.15 240);
+    --chart-5: oklch(0.7 0.14 330);
   }
 
   /* ====================================================== */
@@ -398,6 +434,37 @@
     --ring: 234.5 89.5% 73.9%;
   }
 
+  /* ---------------------------------------------------- */
+  /* Tema musiman Natal (lib/seasonal.ts): primary merah  */
+  /* Natal + hover/accent kehijauan. Hanya bisa dipilih   */
+  /* selama musim Natal.                                  */
+  /* ---------------------------------------------------- */
+  .theme-natal {
+    --primary: 355 72% 42%;
+    --primary-foreground: 0 0% 98%;
+    --ring: 355 72% 42%;
+    --accent: 140 35% 94%;
+    --accent-foreground: 145 50% 20%;
+  }
+  .soft-light.theme-natal {
+    --accent: 120 18% 85%;
+    --accent-foreground: 145 40% 20%;
+  }
+  .dark.theme-natal {
+    --primary: 355 80% 66%;
+    --primary-foreground: 355 60% 10%;
+    --ring: 355 80% 66%;
+    --accent: 150 25% 16%;
+    --accent-foreground: 140 40% 88%;
+  }
+  .soft-dark.theme-natal {
+    --primary: 355 85% 72%;
+    --primary-foreground: 355 60% 12%;
+    --ring: 355 85% 72%;
+    --accent: 150 18% 22%;
+    --accent-foreground: 140 30% 88%;
+  }
+
   /* Global styles */
   * {
     @apply border-border outline-ring/50;
@@ -447,7 +514,7 @@
   /* Tema soft pakai warna --border tema, bukan gray-200 yang terlalu
      terang (terutama di soft-dark). Utility border-* tetap menang
      karena ada di layer utilities. */
-  :is(.soft-light, .soft-dark) :is(*, ::after, ::before, ::backdrop, ::file-selector-button) {
+  :is(.soft-light, .soft-dark, .natal) :is(*, ::after, ::before, ::backdrop, ::file-selector-button) {
     border-color: hsl(var(--border));
   }
 
@@ -500,6 +567,34 @@
     --sidebar-accent-foreground: hsl(210 16% 87%);
     --sidebar-border: hsl(215 11% 20.5%);
     --sidebar-ring: hsl(var(--ring));
+  }
+  /* Mode Natal: sidebar hijau pinus lebih gelap dari konten */
+  html.natal {
+    --sidebar: hsl(155 32% 7%);
+    --sidebar-foreground: hsl(40 25% 90%);
+    --sidebar-primary: hsl(355 80% 64%);
+    --sidebar-primary-foreground: hsl(355 60% 10%);
+    --sidebar-accent: hsl(155 24% 15%);
+    --sidebar-accent-foreground: hsl(40 30% 94%);
+    --sidebar-border: hsl(155 20% 14%);
+    --sidebar-ring: hsl(var(--ring));
+  }
+  /* Tema Natal: hover/aktif menu sidebar ikut kehijauan */
+  .theme-natal {
+    --sidebar-accent: hsl(140 35% 92%);
+    --sidebar-accent-foreground: hsl(145 50% 20%);
+  }
+  .soft-light.theme-natal {
+    --sidebar-accent: hsl(120 18% 82%);
+    --sidebar-accent-foreground: hsl(145 40% 20%);
+  }
+  .dark.theme-natal {
+    --sidebar-accent: hsl(150 25% 16%);
+    --sidebar-accent-foreground: hsl(140 40% 88%);
+  }
+  .soft-dark.theme-natal {
+    --sidebar-accent: hsl(150 18% 22%);
+    --sidebar-accent-foreground: hsl(140 30% 88%);
   }
 }
 
@@ -755,3 +850,59 @@
   animation-duration: 300ms;
   animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+/* ================================================================== */
+/* Dekorasi musiman (components/seasonal/)                            */
+/* Performa: TIDAK ada animasi CSS infinite (memaksa browser hitung   */
+/* ulang style tiap frame). Kelip diatur startTwinkle                 */
+/* (lib/seasonal-activity.ts) yg menukar atribut data-dim ~3x/detik.  */
+/* ================================================================== */
+.seasonal-bulb[data-dim] {
+  opacity: 0.3;
+}
+
+/* Untaian lampu di tepi atas layar (StringLights). Ruas 44px = kabel
+   melengkung (background berulang) + 1 bohlam. */
+.seasonal-lights {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 45;
+  height: 20px;
+  display: flex;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='20'%3E%3Cpath d='M0 1Q22 9 44 1' fill='none' stroke='%2394a3b8' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x 0 0 / 44px 20px;
+}
+:is(.dark, .soft-dark, .natal) .seasonal-lights {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='20'%3E%3Cpath d='M0 1Q22 9 44 1' fill='none' stroke='%23ffffff66' stroke-width='1.2'/%3E%3C/svg%3E");
+}
+.seasonal-lights > span {
+  position: relative;
+  flex: 0 0 6px;
+  height: 9px;
+  margin: 7px 19px 0;
+  border-radius: 50% 50% 45% 45%;
+  color: #ef4444;
+  background: currentColor;
+  box-shadow: 0 0 6px 1px currentColor;
+}
+.seasonal-lights > span[data-dim] {
+  opacity: 0.3;
+  box-shadow: none;
+}
+/* fitting bohlam */
+.seasonal-lights > span::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 1px;
+  width: 4px;
+  height: 3px;
+  border-radius: 1px;
+  background: rgb(100 116 139);
+}
+.seasonal-lights > span:nth-child(5n + 2) { color: #facc15; }
+.seasonal-lights > span:nth-child(5n + 3) { color: #22c55e; }
+.seasonal-lights > span:nth-child(5n + 4) { color: #3b82f6; }
+.seasonal-lights > span:nth-child(5n) { color: #f97316; }

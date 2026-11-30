@@ -33,6 +33,7 @@ import { useSupportChatBadge } from "@/hooks/use-support-chat-badge";
 import { usePcBadge } from "@/hooks/use-pc-badge";
 import { GalleryVerticalEnd, SearchX } from "lucide-react";
 import Image from "next/image";
+import { SeasonalHat } from "@/components/seasonal/seasonal-hat";
 
 const data = {
   teams: [
@@ -193,7 +194,12 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
-        <div>
+        <div className="relative">
+          {/* Topi santa di huruf "L" logo (posisi % mengikuti gambar) */}
+          <SeasonalHat
+            className="size-auto rotate-[-14deg]"
+            style={{ left: "16%", top: "4%", width: "14%", right: "auto" }}
+          />
           <Image
             src="/lourdes-logo.webp"
             alt="Lourdes Autoparts"

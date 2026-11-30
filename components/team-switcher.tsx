@@ -16,6 +16,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import type { WebApp } from "@/lib/constants/web-apps";
+import { SeasonalHat } from "@/components/seasonal/seasonal-hat";
 
 // Tampilan disamakan dengan module switcher di web GOA
 // (components/shell/module-switcher.tsx di repo GOA).
@@ -41,9 +42,10 @@ export function TeamSwitcher({
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="overflow-visible data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <div className="relative flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <SeasonalHat />
                 {activeApp ? (
                   <activeApp.icon className="size-4" />
                 ) : (

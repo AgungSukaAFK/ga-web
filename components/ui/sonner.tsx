@@ -7,7 +7,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
   // Sonner hanya kenal light/dark/system, jadi tema soft dipetakan ke basisnya
   const sonnerTheme =
-    theme === "soft-light" ? "light" : theme === "soft-dark" ? "dark" : theme
+    theme === "soft-light"
+      ? "light"
+      : theme === "soft-dark" || theme === "natal"
+        ? "dark"
+        : theme
 
   return (
     <Sonner

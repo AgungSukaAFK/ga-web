@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CustomThemeProvider } from "@/lib/theme-provider";
 import { PwaSupport } from "@/components/pwa/pwa-support";
+import { SeasonalDecor } from "@/components/seasonal/seasonal-decor";
 import { fontVariables } from "@/lib/fonts";
 import { fontInitScript } from "@/lib/font-options";
 import "./globals.css";
@@ -83,10 +84,12 @@ export default function RootLayout({
           attribute="class"
           defaultTheme="system"
           enableSystem
-          themes={["light", "dark", "soft-light", "soft-dark"]}
+          themes={["light", "dark", "soft-light", "soft-dark", "natal"]}
           disableTransitionOnChange
         >
           <NotificationProvider>{children}</NotificationProvider>
+          {/* Dekorasi musiman (salju Natal, dst) - aksen user tidak diubah */}
+          <SeasonalDecor />
         </CustomThemeProvider>
         {/* content flex-1: tombol Salin (lib/toast.tsx) & action rapat ke
             kanan, tidak mengambang di tengah */}

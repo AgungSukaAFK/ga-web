@@ -68,6 +68,7 @@ import { toast } from "@/lib/toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, formatDateFriendly, formatRelativeTime } from "@/lib/utils";
 import { UpdateWebDashboardBanner } from "@/components/update-web/UpdateWebDashboardBanner";
+import { SeasonalDashboardSection } from "@/components/seasonal/seasonal-dashboard-section";
 import {
   Table,
   TableBody,
@@ -376,7 +377,7 @@ export default function Dashboard() {
           --color-mr: hsl(221 83% 53%);
           --color-po: hsl(142 71% 45%);
         }
-        .dark, .soft-dark {
+        .dark, .soft-dark, .natal {
           --color-mr: hsl(221 83% 63%);
           --color-po: hsl(142 71% 55%);
         }
@@ -426,6 +427,9 @@ export default function Dashboard() {
           </div>
         </Content>
       </div>
+
+      {/* Ucapan & pohon Natal (musiman) */}
+      <SeasonalDashboardSection />
 
       <UpdateWebDashboardBanner userId={profile?.id} />
 

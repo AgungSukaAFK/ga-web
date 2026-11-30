@@ -8,10 +8,18 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { CloudMoon, Laptop, Moon, Sun, SunDim } from "lucide-react";
+import {
+  CloudMoon,
+  Laptop,
+  Moon,
+  Sun,
+  SunDim,
+  TreePine,
+} from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { runViewTransition } from "@/lib/view-transition";
+import { useSeasonal } from "@/lib/seasonal";
 
 export const THEME_OPTIONS = [
   { value: "light", label: "Light", icon: Sun },
@@ -21,9 +29,26 @@ export const THEME_OPTIONS = [
   { value: "system", label: "System", icon: Laptop },
 ] as const;
 
+// Mode musiman: hanya ditawarkan selama musimnya (lib/seasonal.ts). Di luar
+// musim, user yg masih di mode ini dipindah ke Dark (SeasonalDecor).
+export const SEASONAL_THEME_OPTIONS = [
+  { value: "natal", label: "Natal", icon: TreePine, season: "natal" },
+] as const;
+
+/** Opsi mode tampilan yg berlaku sekarang (biasa + musiman yg aktif). */
+export function useThemeOptions() {
+  const { season, init } = useSeasonal();
+  useEffect(() => init(), [init]);
+  return [
+    ...THEME_OPTIONS,
+    ...SEASONAL_THEME_OPTIONS.filter((o) => o.season === season?.id),
+  ];
+}
+
 const ThemeSwitcher = () => {
   const [mounted, setMounted] = useState(false);
   const { theme, setTheme } = useTheme();
+  const options = useThemeOptions();
 
   // useEffect only runs on the client, so now we can safely show the UI
   useEffect(() => {
@@ -36,7 +61,7 @@ const ThemeSwitcher = () => {
 
   const ICON_SIZE = 16;
   const ActiveIcon =
-    THEME_OPTIONS.find((o) => o.value === theme)?.icon ?? Laptop;
+    options.find((o) => o.value === theme)?.icon ?? Laptop;
 
   return (
     <DropdownMenu>
@@ -54,7 +79,7 @@ const ThemeSwitcher = () => {
           value={theme}
           onValueChange={(e) => runViewTransition(() => setTheme(e))}
         >
-          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+          {options.map(({ value, label, icon: Icon }) => (
             <DropdownMenuRadioItem
               key={value}
               className="flex gap-2"

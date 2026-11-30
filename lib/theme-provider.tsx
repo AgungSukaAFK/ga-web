@@ -16,12 +16,16 @@ import {
   type FontSize,
 } from "@/lib/font-options";
 import { runViewTransition } from "@/lib/view-transition";
+import { getActiveSeason } from "@/lib/seasonal";
 
 // Definisikan tema aksen yang tersedia (sesuai CSS .theme-<name> di
 // globals.css). `color` = warna primary mode terang, dipakai untuk preview
 // swatch di AccentThemeSwitcher. `group: "company"` = warna khusus
-// perusahaan, ditampilkan terpisah di atas.
+// perusahaan, ditampilkan terpisah di atas. `group: "seasonal"` = hanya
+// bisa dipilih selama musimnya berlangsung (lib/seasonal.ts); di luar musim
+// otomatis kembali ke default.
 export const accentThemes = [
+  { name: "natal", label: "Natal", color: "hsl(355 72% 42%)", group: "seasonal" },
   { name: "gmi", label: "GMI", color: "#242365", group: "company" },
   { name: "gis", label: "GIS", color: "rgb(23 88 49)", group: "company" },
   { name: "zinc", label: "Zinc (Default)", color: "hsl(240 5.9% 10%)", group: "general" },
@@ -71,8 +75,12 @@ export function CustomThemeProvider({
   // Saat komponen dimuat, cek local storage untuk tema aksen yang disimpan
   useEffect(() => {
     const storedAccent = localStorage.getItem("accent-theme") as AccentTheme;
-    if (storedAccent && accentThemes.find((t) => t.name === storedAccent)) {
-      setAccent(storedAccent);
+    const stored = accentThemes.find((t) => t.name === storedAccent);
+    // Aksen musiman hanya berlaku selama musimnya
+    const seasonOver =
+      stored?.group === "seasonal" && getActiveSeason()?.id !== stored.name;
+    if (stored && !seasonOver) {
+      setAccent(stored.name);
     }
 
     const storedFont = localStorage.getItem(FONT_FAMILY_STORAGE_KEY);
