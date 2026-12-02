@@ -1,6 +1,6 @@
 # Planning: Dukungan Angka Desimal di Semua Nominal Harga
 
-> Status: **SUDAH DIIMPLEMENTASI (2026-12-02)**, belum di-commit. Lihat §10 untuk penyimpangan dari rencana awal.
+> Status: **KODE FASE 1–4 SELESAI (2026-12-02)**, di-commit sebagai `367075c` ("Fase 1") + perbaikan audit `reduce`. Tersisa: jalankan migrasi 0027 di production & QA manual (lihat akhir §10).
 > Target: semua nominal uang bisa punya angka di belakang koma.
 > Contoh: `18000,359` → tampil **`Rp 18.000,359`**
 
@@ -303,6 +303,7 @@ Fase 1+2 bisa dirilis sendiri (input sudah bisa berdesimal, tampilan sudah benar
 5. **Form edit PO & edit MR** memakai `moneyEquals` saat membandingkan hasil hitung dengan data DB. Akibatnya data lama yang berisi sampah float tidak membuat form langsung "dirty" atau menimpa nilai saat dibuka.
 6. `item-vendor-history-popover` & `insight-detail` **tidak** diubah, karena yang diformat di sana adalah qty, bukan uang (keliru di §1.4). Cetak petty cash: qty tetap maks 2 desimal (`formatQty`), nominal 3 desimal.
 7. Logika ketik `CurrencyInput` dipisah ke `lib/currency-input-logic.ts` (murni, bisa diuji). Komponen asli sudah diuji di DOM (jsdom + React 19): 21 skenario lulus, termasuk kursor, paste, backspace di titik ribuan, sinkronisasi prop, dan forwardRef.
+8. **Audit `reduce(` (checkpoint fase 3):** tiga `totalOf` di `MrTemplateClient`, `MrHistoryPickerDialog`, `MrTemplatePickerDialog` masih menjumlah `qty × estimasi_harga` dengan `+` biasa → sudah diganti ke `sumMoney`/`lineTotal`. Sisa `reduce` lain menjumlah qty/count (bukan uang) atau data contoh bulat (`step-visuals`), jadi dibiarkan.
 
 ### Yang belum diverifikasi (perlu QA manual di browser)
 - Skenario QA §8 end-to-end dengan data & login asli (terutama **E. Petty cash** setelah migrasi 0027 dijalankan).

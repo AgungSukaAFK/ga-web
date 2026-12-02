@@ -48,6 +48,7 @@ import { createClient } from "@/lib/supabase/client";
 import { canManageMrTemplate } from "@/lib/constants/departments";
 import { MR_KATEGORI_OPTIONS } from "@/lib/constants/mr";
 import { formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import { Barang, MrTemplate, Order } from "@/type";
 import {
@@ -72,10 +73,7 @@ import {
 const NO_KATEGORI = "__none__";
 
 const totalOf = (orders: Order[]) =>
-  orders.reduce(
-    (sum, o) => sum + (Number(o.qty) || 0) * (Number(o.estimasi_harga) || 0),
-    0,
-  );
+  sumMoney(orders.map((o) => lineTotal(o.qty, o.estimasi_harga)));
 
 export default function MrTemplateClient() {
   const supabase = createClient();

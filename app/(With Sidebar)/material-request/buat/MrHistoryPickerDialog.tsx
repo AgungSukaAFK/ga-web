@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { extractPlainText } from "@/lib/rich-content";
 import { cn, formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import {
   MR_HISTORY_SEARCH_LIMIT,
   MrHistoryItem,
@@ -40,10 +41,7 @@ import {
 const MIN_QUERY_LENGTH = 3;
 
 const totalOf = (orders: Order[]) =>
-  orders.reduce(
-    (sum, o) => sum + (Number(o.qty) || 0) * (Number(o.estimasi_harga) || 0),
-    0,
-  );
+  sumMoney(orders.map((o) => lineTotal(o.qty, o.estimasi_harga)));
 
 interface MrHistoryPickerDialogProps {
   open: boolean;

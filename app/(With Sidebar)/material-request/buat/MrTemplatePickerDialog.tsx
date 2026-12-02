@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { extractPlainText } from "@/lib/rich-content";
 import { cn, formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { fetchMrTemplates } from "@/services/mrTemplateService";
 import { MrTemplate, Order } from "@/type";
 import { toast } from "@/lib/toast";
@@ -31,10 +32,7 @@ import {
 } from "lucide-react";
 
 const totalOf = (orders: Order[]) =>
-  orders.reduce(
-    (sum, o) => sum + (Number(o.qty) || 0) * (Number(o.estimasi_harga) || 0),
-    0,
-  );
+  sumMoney(orders.map((o) => lineTotal(o.qty, o.estimasi_harga)));
 
 interface MrTemplatePickerDialogProps {
   open: boolean;
