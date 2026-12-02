@@ -162,6 +162,8 @@ import { PrintablePO, getPrintVendorData } from "../PrintablePO";
 import { BarangPickerPopover } from "./BarangPickerPopover";
 import { COMPANY_DETAILS, waitForLogoReady } from "@/lib/companyDetails";
 import { printWithFileName } from "@/lib/print";
+import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
+import { computePoFinancials, poSubtotal } from "@/lib/po-calc";
 
 // --- INTERFACE EXTENSION ---
 // Kita extend POItem lokal di sini agar tidak error TS
@@ -692,7 +694,7 @@ function CreatePOPageContent() {
         qty,
         uom: order.uom,
         price: order.estimasi_harga || 0,
-        total_price: qty * (order.estimasi_harga || 0),
+        total_price: lineTotal(qty, order.estimasi_harga || 0),
         vendor_name: "",
         link: order.url || "",
         description: order.note || "",
@@ -703,24 +705,26 @@ function CreatePOPageContent() {
   }, [selectedOrderIndices, mrData, barangAssetMap, poBreakdown]);
 
   useEffect(() => {
-    const subtotal = poForm.items.reduce(
-      (acc, item) => acc + item.qty * item.price,
-      0,
-    );
-    const taxableAmount = Math.max(0, subtotal - (poForm.discount || 0));
-    let calculatedTax = 0;
-    if (!isTaxIncluded) {
-      if (taxMode === "percentage")
-        calculatedTax = taxableAmount * (taxPercentage / 100);
-      else calculatedTax = poForm.tax || 0;
-    }
     const selectedPph =
       PPH_OPTIONS.find((opt) => opt.value === pphType) || PPH_OPTIONS[0];
-    const pphAmount = (taxableAmount * selectedPph.rate) / 100;
-    const grandTotal =
-      taxableAmount - pphAmount + calculatedTax + (poForm.postage || 0);
 
-    setPoForm((prev) => ({
+    setPoForm((prev) => {
+      // Mode manual: nominal PPN dari input user (prev.tax); dihitung di dalam
+      // updater supaya selalu pakai nilai tax terbaru.
+      const {
+        tax: calculatedTax,
+        pph_amount: pphAmount,
+        total_price: grandTotal,
+      } = computePoFinancials({
+        items: prev.items,
+        discount: prev.discount,
+        postage: prev.postage,
+        taxIncluded: isTaxIncluded,
+        ppnRate: taxMode === "percentage" ? taxPercentage : null,
+        manualTax: prev.tax,
+        pphRate: selectedPph.rate,
+      });
+      return {
       ...prev,
       tax: taxMode !== "manual" || isTaxIncluded ? calculatedTax : prev.tax,
       total_price: grandTotal,
@@ -732,11 +736,16 @@ function CreatePOPageContent() {
       // punya tarif eksplisit) - dipakai buat info PPN inclusive & biar
       // detail/cetak gak perlu nebak tarif dari tax/dpp lagi.
       ppn_rate: isTaxIncluded || taxMode === "percentage" ? taxPercentage : null,
-    }));
+      };
+    });
   }, [
     poForm.items,
     poForm.discount,
     poForm.postage,
+    // Mode manual: perubahan nominal PPN harus menghitung ulang total.
+    // Aman dari loop: di mode manual tax tidak diubah effect ini, di mode
+    // persentase hasilnya deterministik (stabil setelah 1x set).
+    poForm.tax,
     taxMode,
     taxPercentage,
     isTaxIncluded,
@@ -785,7 +794,7 @@ function CreatePOPageContent() {
     } else {
       (itemToUpdate[field] as string) = String(value);
     }
-    itemToUpdate.total_price = itemToUpdate.qty * itemToUpdate.price;
+    itemToUpdate.total_price = lineTotal(itemToUpdate.qty, itemToUpdate.price);
     newItems[index] = itemToUpdate;
     setPoForm((prev) => ({ ...prev, items: newItems }));
   };
@@ -803,7 +812,7 @@ function CreatePOPageContent() {
             ? {
                 ...item,
                 qty: item.qty + 1,
-                total_price: (item.qty + 1) * item.price,
+                total_price: lineTotal(item.qty + 1, item.price),
               }
             : item,
         ),
@@ -821,7 +830,7 @@ function CreatePOPageContent() {
       qty: 1,
       uom: barang.uom || "Pcs",
       price: barang.last_purchase_price || 0,
-      total_price: (barang.last_purchase_price || 0) * 1,
+      total_price: lineTotal(1, barang.last_purchase_price || 0),
       vendor_name: "",
       link: barang.link || "",
       description: "", // Barang master biasanya tidak punya deskripsi spesifik per PO
@@ -867,7 +876,7 @@ function CreatePOPageContent() {
 
     if (barang.last_purchase_price && barang.last_purchase_price > 0) {
       item.price = barang.last_purchase_price;
-      item.total_price = item.qty * item.price;
+      item.total_price = lineTotal(item.qty, item.price);
       toast.success("Barang diganti & harga diperbarui.");
     } else {
       toast.success("Barang diganti (Harga tetap).");
@@ -1096,10 +1105,7 @@ function CreatePOPageContent() {
 
   if (error) return <div className="col-span-12 text-center">{error}</div>;
 
-  const subtotal = poForm.items.reduce(
-    (acc, item) => acc + item.total_price,
-    0,
-  );
+  const subtotal = poSubtotal(poForm.items);
   const poAttachments =
     poForm.attachments?.filter((a) => !a.type || a.type === "po") || [];
   const financeAttachments =
@@ -1275,7 +1281,7 @@ function CreatePOPageContent() {
                 <div className="flex justify-between gap-2 text-muted-foreground italic">
                   <span>PPN ({taxPercentage}%, sudah termasuk harga)</span>
                   <span className="tabular-nums">
-                    {formatCurrency(subtotal * (taxPercentage / 100))}
+                    {formatCurrency(roundMoney((subtotal * taxPercentage) / 100))}
                   </span>
                 </div>
               )}
@@ -2032,7 +2038,7 @@ function CreatePOPageContent() {
                           </span>
                           <span className="font-medium text-primary">
                             {formatCurrency(
-                              (poForm.total_price * dpPercentage) / 100,
+                              roundMoney((poForm.total_price * dpPercentage) / 100),
                             )}
                           </span>
                         </div>
@@ -2042,8 +2048,10 @@ function CreatePOPageContent() {
                           </span>
                           <span className="font-medium text-green-600">
                             {formatCurrency(
-                              poForm.total_price -
-                                (poForm.total_price * dpPercentage) / 100,
+                              sumMoney([
+                                poForm.total_price,
+                                -roundMoney((poForm.total_price * dpPercentage) / 100),
+                              ]),
                             )}
                           </span>
                         </div>

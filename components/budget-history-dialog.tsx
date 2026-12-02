@@ -33,6 +33,7 @@ import {
 import { toast } from "@/lib/toast";
 
 import { cn, formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -507,14 +508,14 @@ export function BudgetHistoryDialog({
     let outCount = 0;
     filtered.forEach((e) => {
       if (e.change > 0) {
-        inSum += e.change;
+        inSum = sumMoney([inSum, e.change]);
         inCount++;
       } else if (e.change < 0) {
-        outSum -= e.change;
+        outSum = sumMoney([outSum, -e.change]);
         outCount++;
       }
     });
-    return { inSum, outSum, inCount, outCount, net: inSum - outSum };
+    return { inSum, outSum, inCount, outCount, net: sumMoney([inSum, -outSum]) };
   }, [filtered]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));

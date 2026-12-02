@@ -52,6 +52,7 @@ import {
   getCurrentApprover,
   formatAge,
 } from "@/lib/utils";
+import { lineTotal } from "@/lib/money";
 import { PicGaPopover } from "@/components/pic-ga-popover";
 import { CreatePOModal } from "./CreatePOModal";
 import { QuickTrackingSlot, useQuickTracking } from "@/components/quick-tracking";
@@ -808,6 +809,7 @@ function PurchaseOrderPageContent() {
         formattedData,
         `Detail_Purchase_Orders_${useFilters ? "Filter" : "Semua"}_${new Date().toISOString().split("T")[0]}.xlsx`,
         "Purchase Orders",
+        ["Total Harga PO", "Harga Satuan", "Total Harga Item"],
       );
 
       toast.success("Data PO detail berhasil diunduh!", { id: toastId });
@@ -1184,6 +1186,7 @@ function PurchaseOrderPageContent() {
                       <Input
                         aria-label="Min total harga"
                         type="number"
+                        step="any"
                         placeholder="Min"
                         value={minPriceInput}
                         onChange={(e) => setMinPriceInput(e.target.value)}
@@ -1194,6 +1197,7 @@ function PurchaseOrderPageContent() {
                       <Input
                         aria-label="Max total harga"
                         type="number"
+                        step="any"
                         placeholder="Max"
                         value={maxPriceInput}
                         onChange={(e) => setMaxPriceInput(e.target.value)}
@@ -1431,7 +1435,7 @@ function PurchaseOrderPageContent() {
                             <TableCell>{formatCurrency(item.price)}</TableCell>
                             <TableCell>
                               {formatCurrency(
-                                item.total_price || item.price * item.qty,
+                                item.total_price || lineTotal(item.qty, item.price),
                               )}
                             </TableCell>
                           </TableRow>

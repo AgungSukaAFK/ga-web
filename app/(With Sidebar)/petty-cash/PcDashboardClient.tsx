@@ -43,6 +43,7 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 import { cn, formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { isGADepartment } from "@/lib/constants/departments";
 
 import {
@@ -272,7 +273,7 @@ export default function PcDashboardClient() {
       );
       for (const sv of subVouchers) {
         if (sv.status === "Selesai" && isSameMonth(sv.paid_at ?? sv.created_at, now)) {
-          total += sv.amount;
+          total = sumMoney([total, sv.amount]);
         }
       }
     }
@@ -300,7 +301,7 @@ export default function PcDashboardClient() {
     if (!match) return null;
     return {
       label: match.name,
-      used: match.initial_budget - match.current_budget,
+      used: sumMoney([match.initial_budget, -match.current_budget]),
       total: match.initial_budget,
     };
   }, [activeBudgets, profile]);
@@ -340,7 +341,7 @@ export default function PcDashboardClient() {
         tercairkanBulanIni: 0,
       };
       if (isSameMonth(sv.paid_at ?? sv.created_at, now)) {
-        row.tercairkanBulanIni += sv.amount;
+        row.tercairkanBulanIni = sumMoney([row.tercairkanBulanIni, sv.amount]);
       }
       byDept.set(dept, row);
     }
@@ -420,7 +421,7 @@ export default function PcDashboardClient() {
     () =>
       activeBudgets.map((b) => ({
         label: `${b.name} (${b.department})`,
-        used: b.initial_budget - b.current_budget,
+        used: sumMoney([b.initial_budget, -b.current_budget]),
         total: b.initial_budget,
       })),
     [activeBudgets],

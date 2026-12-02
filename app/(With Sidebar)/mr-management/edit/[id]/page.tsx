@@ -70,6 +70,7 @@ import {
   calculatePriority,
   formatDateWithTime, // Pastikan ada fungsi ini di utils
 } from "@/lib/utils";
+import { lineTotal, moneyEquals, sumMoney } from "@/lib/money";
 import { DiscussionSection } from "../../../material-request/[id]/discussion-component";
 import { FileDropzone } from "@/components/file-dropzone";
 import { Input } from "@/components/ui/input";
@@ -242,14 +243,17 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
   // 1. Auto-Calculate Cost
   useEffect(() => {
     if (mr) {
-      const total = mr.orders.reduce((acc, item) => {
-        const qty = Number(item.qty) || 0;
-        const price = Number(item.estimasi_harga) || 0;
-        return acc + qty * price;
-      }, 0);
+      const total = sumMoney(
+        mr.orders.map((item) => lineTotal(item.qty, item.estimasi_harga)),
+      );
 
+      // Jangan timpa kalau angkanya sama (mis. DB "54001.077000000005" vs
+      // hasil hitung 54001.077) - supaya form tidak langsung "dirty" saat
+      // dibuka hanya karena sampah float di data lama.
       setMr((prevMr) =>
-        prevMr ? { ...prevMr, cost_estimation: String(total) } : null,
+        prevMr && !moneyEquals(prevMr.cost_estimation, total)
+          ? { ...prevMr, cost_estimation: String(total) }
+          : prevMr,
       );
       setFormattedCost(formatCurrency(total));
     }
@@ -801,7 +805,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                 name: convertNewBarang.part_name || item.name,
                 uom: convertNewBarang.uom || item.uom,
                 price: newPrice ?? item.price,
-                total_price: (newPrice ?? item.price) * item.qty,
+                total_price: lineTotal(item.qty, newPrice ?? item.price),
               }
             : item,
         );
@@ -1557,7 +1561,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                             </TableCell>
                             <TableCell className="text-right font-medium">
                               {formatCurrency(
-                                Number(item.qty) * item.estimasi_harga,
+                                lineTotal(item.qty, item.estimasi_harga),
                               )}
                             </TableCell>
                             <TableCell>

@@ -85,7 +85,14 @@ import {
   formatDateWithTime,
   formatAge,
 } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { DiscussionSection } from "./discussion-component";
+
+/** Total estimasi MR = Σ qty × estimasi harga (eksak). */
+const mrOrdersTotal = (
+  orders: { qty: unknown; estimasi_harga: unknown }[],
+): number =>
+  sumMoney(orders.map((item) => lineTotal(item.qty, item.estimasi_harga)));
 import { FileDropzone } from "@/components/file-dropzone";
 import {
   ReceiptItemState,
@@ -392,11 +399,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
   // --- EFFECT: Calculate Total Cost ---
   useEffect(() => {
     if (mr) {
-      const total = mr.orders.reduce((acc, item) => {
-        const qty = Number(item.qty) || 0;
-        const price = Number(item.estimasi_harga) || 0;
-        return acc + qty * price;
-      }, 0);
+      const total = mrOrdersTotal(mr.orders);
       setFormattedCost(formatCurrency(total));
     }
   }, [mr?.orders]);
@@ -472,9 +475,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     setActionLoading(true);
     const toastId = toast.loading("Menyimpan perubahan...");
 
-    const totalCost = mr.orders.reduce((acc, item) => {
-      return acc + (Number(item.qty) || 0) * (Number(item.estimasi_harga) || 0);
-    }, 0);
+    const totalCost = mrOrdersTotal(mr.orders);
 
     const { users_with_profiles, cost_centers, ...restOfData } = mr as any;
 
@@ -528,9 +529,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     setActionLoading(true);
     const toastId = toast.loading("Mengajukan ulang MR...");
 
-    const totalCost = mr.orders.reduce((acc, item) => {
-      return acc + (Number(item.qty) || 0) * (Number(item.estimasi_harga) || 0);
-    }, 0);
+    const totalCost = mrOrdersTotal(mr.orders);
 
     const { users_with_profiles, cost_centers, ...restOfData } = mr as any;
 
@@ -2278,7 +2277,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
                           </TableCell>
                           <TableCell className="text-right font-medium">
                             {formatCurrency(
-                              Number(item.qty) * item.estimasi_harga,
+                              lineTotal(item.qty, item.estimasi_harga),
                             )}
                           </TableCell>
                           <TableCell>

@@ -44,6 +44,7 @@ import { useListUrlParams } from "@/hooks/use-list-url-params";
 import { paginateRows } from "@/lib/client-list";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
 import {
@@ -343,7 +344,7 @@ export default function PengajuanVoucherClient() {
                     {pendingFinance.length} tarikan dana menunggu pembayaran
                     Finance (total{" "}
                     {formatCurrency(
-                      pendingFinance.reduce((sum, sv) => sum + sv.amount, 0),
+                      sumMoney(pendingFinance.map((sv) => sv.amount)),
                     )}
                     )
                   </p>

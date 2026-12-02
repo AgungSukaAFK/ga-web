@@ -78,6 +78,8 @@ import {
   formatDateWithTime,
   formatAge,
 } from "@/lib/utils";
+import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
+import { poSubtotal } from "@/lib/po-calc";
 import {
   fetchPurchaseOrderById,
   submitReceiveRecord,
@@ -2217,11 +2219,8 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
             .slice(0, currentTurnIndex)
             .every((app) => app.status === "approved"));
 
-  const subtotal = po.items.reduce(
-    (acc, item) => acc + item.price * item.qty,
-    0,
-  );
-  const dpp = subtotal - (po.discount || 0);
+  const subtotal = poSubtotal(po.items);
+  const dpp = sumMoney([subtotal, -(po.discount || 0)]);
   // PO baru nyimpen ppn_rate beneran (lihat tax_included/ppn_rate di
   // type/index.ts) - PO lama (sebelum field ini ada) masih ditebak dari
   // tax/dpp seperti sebelumnya.
@@ -2235,7 +2234,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
   // informasi, TIDAK ditambahkan ke total (harga item udah termasuk ini).
   const includedTaxInfo =
     po.tax_included && displayPpnRate != null
-      ? subtotal * (displayPpnRate / 100)
+      ? roundMoney((subtotal * displayPpnRate) / 100)
       : null;
 
   const companyKey = (po.company_code ||
@@ -2649,7 +2648,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                         </TableCell>
                         <TableCell className="text-right font-medium">
                           {formatCurrency(
-                            item.total_price || item.price * item.qty,
+                            item.total_price || lineTotal(item.qty, item.price),
                           )}
                         </TableCell>
                       </TableRow>
@@ -3463,7 +3462,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                   <div className="flex justify-between font-semibold">
                     <span>Total Pengeluaran Perusahaan</span>
                     <span>
-                      {formatCurrency(po.total_price + (po.pph_amount || 0))}
+                      {formatCurrency(sumMoney([po.total_price, po.pph_amount || 0]))}
                     </span>
                   </div>
                 </div>
@@ -4174,7 +4173,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                               <TableCell>{formatCurrency(item.price)}</TableCell>
                               <TableCell>
                                 {formatCurrency(
-                                  item.total_price || item.price * item.qty,
+                                  item.total_price || lineTotal(item.qty, item.price),
                                 )}
                               </TableCell>
                             </TableRow>

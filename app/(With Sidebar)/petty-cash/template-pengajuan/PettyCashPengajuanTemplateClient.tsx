@@ -42,6 +42,7 @@ import { useListUrlParams } from "@/hooks/use-list-url-params";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { paginateRows, sortRows } from "@/lib/client-list";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import { PettyCashPengajuanItem, PettyCashPengajuanTemplate } from "@/type";
 import { LIMIT_OPTIONS } from "@/type/enum";
@@ -62,7 +63,7 @@ import {
 } from "lucide-react";
 
 const totalOf = (items: PettyCashPengajuanItem[]) =>
-  items.reduce((sum, it) => sum + it.subtotal, 0);
+  sumMoney(items.map((it) => it.subtotal));
 
 const SEARCH_FIELDS = ["Nama template", "Nama barang"];
 

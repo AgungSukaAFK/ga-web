@@ -36,6 +36,7 @@ import {
 } from "@/components/rich-mention-editor";
 import { stringifyRichContent } from "@/lib/rich-content";
 import { cn, formatCurrency } from "@/lib/utils";
+import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import { PettyCashVoucher } from "@/type";
 import {
@@ -49,9 +50,11 @@ import { AlertTriangle, Clock, Loader2, Minus, Plus, Wallet } from "lucide-react
 
 // Tarikan yang dibatalkan sudah di-refund, tidak dihitung sbg sudah ditarik.
 export const drawnOf = (v: PettyCashVoucher) =>
-  (v.petty_cash_sub_voucher ?? [])
-    .filter((sv) => sv.status !== "Dibatalkan")
-    .reduce((sum, sv) => sum + sv.amount, 0);
+  sumMoney(
+    (v.petty_cash_sub_voucher ?? [])
+      .filter((sv) => sv.status !== "Dibatalkan")
+      .map((sv) => sv.amount),
+  );
 
 /**
  * Voucher yang masih bisa ditarik: sudah full-approved, masih ada sisa yang
@@ -66,7 +69,7 @@ export const canDrawVoucher = (
 ) =>
   v.status === "Approved" &&
   !v.closed_remainder &&
-  v.total_amount - drawnOf(v) > 0 &&
+  sumMoney([v.total_amount, -drawnOf(v)]) > 0 &&
   !getPendingPembatalan(pembatalan ?? v.petty_cash_pengajuan?.petty_cash_pembatalan);
 
 // Satu baris per item Voucher yang MASIH punya sisa qty (belum sepenuhnya
@@ -201,16 +204,17 @@ export function PcTarikDanaDialog({
   };
 
   const remainingVoucher = voucher
-    ? voucher.total_amount - drawnOf(voucher)
+    ? sumMoney([voucher.total_amount, -drawnOf(voucher)])
     : 0;
   const remainingBudget = voucher?.petty_cash_budget?.current_budget ?? null;
 
   const selectedRows = rows.filter((row) => row.checked && Number(row.qty) > 0);
-  const total = selectedRows.reduce(
-    (sum, row) => sum + Number(row.qty) * row.unit_price,
-    0,
+  // Sama persis dgn hitungan server (0027: round(qty × unit_price, 3) per baris).
+  const total = sumMoney(
+    selectedRows.map((row) => lineTotal(row.qty, row.unit_price)),
   );
-  const overBudget = remainingBudget != null && total > remainingBudget;
+  const overBudget =
+    remainingBudget != null && total > roundMoney(remainingBudget);
   const hasInvalidQty = rows.some(isRowQtyInvalid);
 
   const handleSubmit = async () => {
@@ -314,7 +318,7 @@ export function PcTarikDanaDialog({
                 {rows.map((row) => {
                   const invalid = isRowQtyInvalid(row);
                   const subtotal = row.checked
-                    ? (Number(row.qty) || 0) * row.unit_price
+                    ? lineTotal(row.qty, row.unit_price)
                     : 0;
                   const checkboxId = `draw-row-${row.item_index}`;
                   return (

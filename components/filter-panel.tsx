@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 
 export type ActiveFilter = {
@@ -251,11 +252,11 @@ export function formatFilterDate(value: string) {
   });
 }
 
-/** "150000" -> "Rp 150.000". */
+/** "150000" -> "Rp 150.000", "150000.5" -> "Rp 150.000,5". */
 export function formatFilterRupiah(value: string) {
   const num = Number(value);
   if (!Number.isFinite(num)) return value;
-  return `Rp ${num.toLocaleString("id-ID")}`;
+  return formatMoney(num);
 }
 
 /** Rentang dua nilai: "A – B", "≥ A", atau "≤ B". */

@@ -22,6 +22,7 @@ import {
   rejectApproval,
 } from "@/lib/pcApprovalFlow";
 import { generateRandomId } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { canEscalatePettyCash } from "@/lib/constants/departments";
 import {
   notifyOnPcApproval,
@@ -296,7 +297,7 @@ export const createPettyCashPengajuan = async (
     );
   }
 
-  const totalAmount = payload.items.reduce((sum, i) => sum + i.subtotal, 0);
+  const totalAmount = sumMoney(payload.items.map((i) => i.subtotal));
 
   let attempts = 0;
   const maxAttempts = 5;
@@ -655,7 +656,7 @@ export const editAndApprovePengajuanStep = async (
   const result = buildEditAndApproveUpdate(pengajuan, userId, userName);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
-  const totalAmount = edits.items.reduce((sum, i) => sum + i.subtotal, 0);
+  const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
   const { error } = await supabase
     .from("petty_cash_pengajuan")

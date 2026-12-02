@@ -9,6 +9,7 @@ import {
   formatDateFriendly,
   formatDateWithTime,
 } from "@/lib/utils";
+import { poSubtotal } from "@/lib/po-calc";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -137,10 +138,7 @@ export default function ApprovalPOPage() {
     );
   }
 
-  const subtotal = (po.items || []).reduce(
-    (acc, item) => acc + (item.price || 0) * (item.qty || 0),
-    0
-  );
+  const subtotal = poSubtotal(po.items);
 
   return (
     <div className="min-h-screen p-4 md:p-8">

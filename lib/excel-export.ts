@@ -5,6 +5,7 @@
 // Petty Cash) supaya tampilannya konsisten.
 
 import ExcelJS from "exceljs";
+import { MONEY_DECIMALS, roundMoney } from "@/lib/money";
 
 const HEADER_FILL = "FF1E3A5F"; // navy gelap
 const HEADER_FONT = "FFFFFFFF"; // putih
@@ -18,6 +19,9 @@ const thinBorder = {
   right: { style: "thin" as const, color: { argb: BORDER_COLOR } },
 };
 
+/** "#,##0.###" (jumlah "#" = MONEY_DECIMALS) utk nominal berdesimal. */
+const MONEY_DECIMAL_NUMFMT = `#,##0.${"#".repeat(MONEY_DECIMALS)}`;
+
 const MAX_COL_WIDTH = 45;
 const MIN_COL_WIDTH = 10;
 
@@ -29,7 +33,10 @@ export interface StyledSheet {
   /** Nama tab - maks 31 karakter, tanpa : \ / ? * [ ] (batas Excel). */
   name: string;
   data: Record<string, unknown>[];
-  /** Kolom angka nominal Rupiah - diberi format ribuan "#,##0". */
+  /**
+   * Kolom angka nominal Rupiah - dibulatkan ke MONEY_DECIMALS & diberi format
+   * ribuan ("#,##0", atau "#,##0.###" kalau berdesimal).
+   */
   currencyColumns?: string[];
 }
 
@@ -94,10 +101,19 @@ function addStyledSheet(workbook: ExcelJS.Workbook, sheet: StyledSheet) {
     });
   });
 
+  // Kolom nominal: nilai dibulatkan ke MONEY_DECIMALS (buang sampah float
+  // spt 54001.077000000005) & format PER SEL - "#,##0" utk angka bulat,
+  // "#,##0.###" utk yg berdesimal. Satu format "#,##0.###" utk seluruh kolom
+  // membuat angka bulat tampil dgn pemisah desimal menggantung ("18.000,").
   currencyColumns.forEach((header) => {
     const index = headers.indexOf(header);
     if (index === -1) return;
-    worksheet.getColumn(index + 1).numFmt = "#,##0";
+    worksheet.getColumn(index + 1).eachCell((cell, rowNumber) => {
+      if (rowNumber === 1 || typeof cell.value !== "number") return;
+      const value = roundMoney(cell.value);
+      cell.value = value;
+      cell.numFmt = Number.isInteger(value) ? "#,##0" : MONEY_DECIMAL_NUMFMT;
+    });
   });
 }
 
@@ -127,11 +143,12 @@ export async function exportStyledExcel(
   data: Record<string, unknown>[],
   fileName: string,
   sheetName = "Sheet1",
+  currencyColumns: string[] = [],
 ) {
   if (!data || data.length === 0) return;
 
   const workbook = new ExcelJS.Workbook();
-  addStyledSheet(workbook, { name: sheetName, data });
+  addStyledSheet(workbook, { name: sheetName, data, currencyColumns });
   await downloadWorkbook(workbook, fileName);
 }
 

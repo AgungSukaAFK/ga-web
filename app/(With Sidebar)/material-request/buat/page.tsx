@@ -77,6 +77,7 @@ import { fetchBarangAssetFlags } from "@/services/purchaseOrderService";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { formatCurrency, cn, randomUUID } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import {
   getAttachmentSizeError,
   getUploadErrorMessage,
@@ -451,11 +452,9 @@ export default function BuatMRPage() {
   ]);
 
   useEffect(() => {
-    const total = formCreateMR.orders.reduce((acc, item) => {
-      const qty = Number(item.qty) || 0;
-      const price = Number(item.estimasi_harga) || 0;
-      return acc + qty * price;
-    }, 0);
+    const total = sumMoney(
+      formCreateMR.orders.map((item) => lineTotal(item.qty, item.estimasi_harga)),
+    );
 
     setFormCreateMR((prev) => ({
       ...prev,
@@ -1347,7 +1346,7 @@ export default function BuatMRPage() {
                     </TableCell>
                     <TableCell>{formatCurrency(order.estimasi_harga)}</TableCell>
                     <TableCell>
-                      {formatCurrency(Number(order.qty) * order.estimasi_harga)}
+                      {formatCurrency(lineTotal(order.qty, order.estimasi_harga))}
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-1">

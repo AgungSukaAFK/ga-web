@@ -74,6 +74,7 @@ import {
   getCurrentTurnIndex,
 } from "@/lib/approvalOverride";
 import { formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import {
   NotificationEventType,
   getGAAndFinanceUserIds,
@@ -472,7 +473,7 @@ const planPoClose = (po: PoRow, mrMode: CloseRemainderMrMode, actorName: string)
       closed_qty: i.ordered_qty - (i.received_qty || 0),
       price: priceByPn.get(i.part_number) ?? 0,
     }));
-  const closedValue = items.reduce((sum, i) => sum + i.closed_qty * i.price, 0);
+  const closedValue = sumMoney(items.map((i) => lineTotal(i.closed_qty, i.price)));
   const status =
     po.status === PO_STATUS_PARTIAL_RECEIVE ? PO_STATUS_FULL_RECEIVED : po.status;
   const commit = poCommit(po, {
@@ -928,7 +929,7 @@ export const previewClosePoRemainder = async (
           if (CLOSED_ITEM_STATUSES.has(order.status || "")) return order;
           if (RECEIVED_ITEM_STATUSES.has(order.status || "")) return order;
           const nextQty = qty - reduction;
-          budget += reduction * (Number(order.estimasi_harga) || 0);
+          budget = sumMoney([budget, lineTotal(reduction, order.estimasi_harga)]);
           orderNotes[i] = closeNote(order, nextQty);
           adjusted.push(`${order.name} (${qty} -> ${nextQty})`);
           if (nextQty <= 0) return { ...order, status: MR_ITEM_STATUSES.CANCELLED };
@@ -1033,7 +1034,7 @@ export const previewCloseMrRemainder = async (
     const qty = Number(order.qty) || 0;
     const got = Math.min(received[i], qty);
     if (got >= qty) return order;
-    budget += (qty - got) * (Number(order.estimasi_harga) || 0);
+    budget = sumMoney([budget, lineTotal(qty - got, order.estimasi_harga)]);
     orderNotes[i] = closeNote(order, got);
     if (got <= 0) {
       cancelledItems.push(order.name);
@@ -1486,7 +1487,7 @@ const fetchNetBudgetDeduction = async (mrId: number): Promise<number> => {
     .select("change_amount")
     .eq("mr_id", mrId);
   if (error || !data) return 0;
-  const net = data.reduce((sum, r) => sum + (Number(r.change_amount) || 0), 0);
+  const net = sumMoney(data.map((r) => r.change_amount));
   return net < 0 ? -net : 0;
 };
 

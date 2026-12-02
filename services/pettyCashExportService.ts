@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAllRows, exportStyledExcelWorkbook, StyledSheet } from "@/lib/excel-export";
 import { extractPlainText } from "@/lib/rich-content";
 import { formatDateFriendly } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import {
   getPendingPembatalan,
   pickCurrentDoc,
@@ -240,8 +241,7 @@ const activeSubVouchers = (v: PettyCashVoucherWithChain | null) =>
     (sv) => sv.status !== "Dibatalkan",
   );
 
-const sum = (values: number[]) =>
-  values.reduce((total, n) => total + (Number(n) || 0), 0);
+const sum = (values: number[]) => sumMoney(values);
 
 const pembatalanLabel = (list: PettyCashPembatalan[] | null | undefined) => {
   const pending = getPendingPembatalan(list);

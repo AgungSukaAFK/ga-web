@@ -66,6 +66,7 @@ import {
   getUploadErrorMessage,
 } from "@/lib/attachments";
 import { formatCurrency } from "@/lib/utils";
+import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import {
   Attachment,
@@ -324,12 +325,11 @@ export default function DeklarasiClient() {
     );
   };
 
-  const totalAmount = rows.reduce(
-    (sum, r) => sum + (Number(r.qty) || 0) * (r.unit_price || 0),
-    0,
+  const totalAmount = sumMoney(
+    rows.map((r) => lineTotal(r.qty, r.unit_price)),
   );
   // Batas yang sama dijaga trigger check_petty_cash_deklarasi_total di DB.
-  const overLimit = !!selected && totalAmount > selected.amount;
+  const overLimit = !!selected && totalAmount > roundMoney(selected.amount);
 
   const handleFileUpload = async (files: File[]) => {
     const file = files[0];
@@ -394,7 +394,7 @@ export default function DeklarasiClient() {
             uom: r.uom,
             qty: Number(r.qty),
             unit_price: r.unit_price,
-            subtotal: Number(r.qty) * r.unit_price,
+            subtotal: lineTotal(r.qty, r.unit_price),
             note: r.note.trim() || null,
             coa: r.coa,
           })),
@@ -1150,9 +1150,9 @@ export default function DeklarasiClient() {
                   </AlertDescription>
                 </Alert>
               ) : (
-                totalAmount < selected.amount && (
+                totalAmount < roundMoney(selected.amount) && (
                   <p className="text-xs text-muted-foreground">
-                    Sisa {formatCurrency(selected.amount - totalAmount)} bisa
+                    Sisa {formatCurrency(sumMoney([selected.amount, -totalAmount]))} bisa
                     dikembalikan ke Finance setelah Deklarasi ini disetujui.
                   </p>
                 )

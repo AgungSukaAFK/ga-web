@@ -3,6 +3,7 @@ import { differenceInCalendarDays, isValid, parse, formatDistanceToNow } from "d
 import { id as localeId } from "date-fns/locale";
 import { twMerge } from "tailwind-merge";
 import { Approval } from "@/type";
+import { formatMoney } from "@/lib/money";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -163,20 +164,13 @@ export const formatDate = (dateString?: string | Date): string => {
 
 /**
  * Memformat angka atau string angka menjadi format mata uang Rupiah.
+ * Mendukung desimal s.d. MONEY_DECIMALS digit (desimal 0 disembunyikan).
+ * Implementasi ada di lib/money.ts (formatMoney).
  * @param value Angka atau string yang akan diformat
- * @returns String mata uang yang diformat, cth: "Rp 1.500.000"
+ * @returns String mata uang yang diformat, cth: "Rp 1.500.000" / "Rp 18.000,359"
  */
-export const formatCurrency = (value?: string | number): string => {
-  const numericValue = Number(value);
-  if (value === null || value === undefined || isNaN(numericValue))
-    return "Rp 0";
-
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-  }).format(numericValue);
-};
+export const formatCurrency = (value?: string | number | null): string =>
+  formatMoney(value);
 
 export const formatDateFriendly = (date?: Date | string): string => {
   if (!date) return "N/A";

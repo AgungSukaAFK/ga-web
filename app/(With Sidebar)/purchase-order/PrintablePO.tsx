@@ -9,6 +9,8 @@
 import { QRCodeCanvas } from "qrcode.react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency, formatDateFriendly } from "@/lib/utils";
+import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
+import { poSubtotal } from "@/lib/po-calc";
 import { extractPlainText } from "@/lib/rich-content";
 import { COMPANY_DETAILS } from "@/lib/companyDetails";
 import { POItem, PurchaseOrderDetail } from "@/type";
@@ -49,11 +51,8 @@ export const PrintablePO = ({
   /** Cetak pratinjau (PO belum diajukan): watermark PREVIEW & tanpa QR validasi. */
   preview?: boolean;
 }) => {
-  const printSubtotal = po.items.reduce(
-    (acc, item) => acc + item.price * item.qty,
-    0,
-  );
-  const printDpp = printSubtotal - (po.discount || 0);
+  const printSubtotal = poSubtotal(po.items);
+  const printDpp = sumMoney([printSubtotal, -(po.discount || 0)]);
   const printPpnRate =
     po.ppn_rate != null
       ? po.ppn_rate
@@ -64,7 +63,7 @@ export const PrintablePO = ({
   // TIDAK ditambahkan ke Grand Total (lihat catatan sama di halaman detail).
   const printIncludedTaxInfo =
     po.tax_included && printPpnRate != null
-      ? printSubtotal * (printPpnRate / 100)
+      ? roundMoney((printSubtotal * printPpnRate) / 100)
       : null;
 
   const renderHeader = () => (
@@ -205,7 +204,7 @@ export const PrintablePO = ({
         {formatCurrency(item.price)}
       </td>
       <td className="py-3 px-2 text-right align-top whitespace-nowrap font-semibold text-gray-900 bg-gray-50">
-        {formatCurrency(item.total_price || item.price * item.qty)}
+        {formatCurrency(item.total_price || lineTotal(item.qty, item.price))}
       </td>
     </tr>
   );

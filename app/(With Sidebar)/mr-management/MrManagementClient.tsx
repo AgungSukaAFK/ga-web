@@ -85,6 +85,7 @@ import {
   getCurrentApprover,
   formatAge,
 } from "@/lib/utils";
+import { lineTotal } from "@/lib/money";
 import { PicPoPopover } from "@/components/pic-po-popover";
 import { PicGaPopover } from "@/components/pic-ga-popover";
 import { Badge } from "@/components/ui/badge";
@@ -637,8 +638,7 @@ export default function MrManagementClient() {
             Qty: Number(item.qty) || 0,
             UoM: item.uom,
             "Estimasi Harga": Number(item.estimasi_harga) || 0,
-            "Total Harga Item":
-              (Number(item.qty) || 0) * (Number(item.estimasi_harga) || 0),
+            "Total Harga Item": lineTotal(item.qty, item.estimasi_harga),
             "Status Barang":
               MR_ITEM_STATUS_LABELS[item.status || "Pending"] ||
               item.status ||
@@ -656,6 +656,7 @@ export default function MrManagementClient() {
         formattedData,
         `Rekap_MR_Admin${useFilters ? "_Filter" : "_Semua"}_${new Date().toISOString().slice(0, 10)}.xlsx`,
         "Data MR & Tracking",
+        ["Total Estimasi", "Estimasi Harga", "Total Harga Item"],
       );
       toast.success("Download berhasil!", { id: toastId });
     } catch (error: any) {

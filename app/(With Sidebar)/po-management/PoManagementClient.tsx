@@ -414,6 +414,7 @@ export function PoManagementClientContent() {
         formattedData,
         `Admin_Purchase_Orders_${useFilters ? "Filter" : "Semua"}_${new Date().toISOString().split("T")[0]}.xlsx`,
         "Purchase Orders",
+        ["Total Harga"],
       );
       toast.success("Data PO berhasil diunduh!", { id: toastId });
     } catch (error: any) {
@@ -723,6 +724,7 @@ export function PoManagementClientContent() {
                   <Input
                     aria-label="Min total harga"
                     type="number"
+                    step="any"
                     placeholder="Min"
                     value={minPriceInput}
                     onChange={(e) => setMinPriceInput(e.target.value)}
@@ -733,6 +735,7 @@ export function PoManagementClientContent() {
                   <Input
                     aria-label="Max total harga"
                     type="number"
+                    step="any"
                     placeholder="Max"
                     value={maxPriceInput}
                     onChange={(e) => setMaxPriceInput(e.target.value)}

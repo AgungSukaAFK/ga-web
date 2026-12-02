@@ -58,6 +58,7 @@ import {
 } from "@/lib/attachments";
 import { Attachment, PettyCashBudget, PettyCashPengajuanItem } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
+import { formatMoneyNumber } from "@/lib/money";
 import { fetchActiveBudgets } from "@/services/pettyCashBudgetService";
 import { AlertTriangle, Loader2, ShieldAlert, X } from "lucide-react";
 
@@ -343,7 +344,7 @@ export function PcAdminForceEditDialog({
                     <SearchableSelectItem key={b.id} value={String(b.id)}>
                       {b.name} ({b.department}
                       {b.site ? ` - ${b.site}` : ""}) - Sisa{" "}
-                      {b.current_budget.toLocaleString("id-ID")}
+                      {formatMoneyNumber(b.current_budget)}
                     </SearchableSelectItem>
                   ))}
                 </SearchableSelectContent>

@@ -9,6 +9,8 @@
 // memilih dokumen yang berlaku lewat helper di sini supaya caranya sama di
 // mana-mana.
 
+import { sumMoney } from "@/lib/money";
+
 type ChainDocLike = {
   id: number;
   status?: string;
@@ -92,10 +94,12 @@ export const computeVoucherSisa = (voucher: {
   total_amount: number;
   petty_cash_sub_voucher?: { amount: number; status: string }[] | null;
 }): number =>
-  voucher.total_amount -
-  toEmbedArray(voucher.petty_cash_sub_voucher)
-    .filter((sv) => sv.status !== "Dibatalkan")
-    .reduce((sum, sv) => sum + Number(sv.amount), 0);
+  sumMoney([
+    voucher.total_amount,
+    ...toEmbedArray(voucher.petty_cash_sub_voucher)
+      .filter((sv) => sv.status !== "Dibatalkan")
+      .map((sv) => -Number(sv.amount)),
+  ]);
 
 /**
  * Sisa Voucher boleh ditutup: masih Approved, ada sisa, belum pernah ditutup,
@@ -140,10 +144,12 @@ export const computeSisaPengembalian = (sv: {
     (d) => d.status === "Approved",
   );
   if (!approved) return null;
-  const returned = toEmbedArray(sv.petty_cash_pengembalian)
-    .filter((p) => p.status !== "Ditolak")
-    .reduce((sum, p) => sum + Number(p.amount), 0);
-  return Number(sv.amount) - Number(approved.total_amount ?? 0) - returned;
+  const returned = sumMoney(
+    toEmbedArray(sv.petty_cash_pengembalian)
+      .filter((p) => p.status !== "Ditolak")
+      .map((p) => p.amount),
+  );
+  return sumMoney([sv.amount, -Number(approved.total_amount ?? 0), -returned]);
 };
 
 export interface PcPenarikanSummary {
@@ -210,14 +216,14 @@ export const buildPcPenarikanSummary = (pengajuan: {
       created_at: sv.created_at,
     }));
   const nilai = Number(voucher?.total_amount ?? pengajuan.total_amount) || 0;
-  const totalDitarik = penarikan.reduce((sum, p) => sum + p.amount, 0);
+  const totalDitarik = sumMoney(penarikan.map((p) => p.amount));
   const budget = voucher?.petty_cash_budget ?? pengajuan.petty_cash_budget;
   return {
     basisLabel: voucher ? "Voucher" : "Pengajuan",
     basisKode: voucher?.kode_voucher ?? pengajuan.kode_pengajuan,
     nilai,
     totalDitarik,
-    sisaSaldo: nilai - totalDitarik,
+    sisaSaldo: sumMoney([nilai, -totalDitarik]),
     penarikan,
     budgetName: budget?.name ?? null,
     budgetRemaining: budget ? Number(budget.current_budget) : null,

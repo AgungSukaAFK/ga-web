@@ -1,6 +1,7 @@
 // src/services/purchaseOrderService.ts
 
 import { createClient } from "@/lib/supabase/client";
+import { computePoFinancials } from "@/lib/po-calc";
 import { deriveReceiveDrivenStatus } from "@/lib/requesterReceipt";
 import {
   Approval,
@@ -655,25 +656,18 @@ export const recomputePoFinancials = (
     "items" | "discount" | "postage" | "tax" | "tax_included" | "ppn_rate" | "pph_rate"
   >,
 ): { tax: number; pph_amount: number; total_price: number } => {
-  const subtotal = po.items.reduce(
-    (acc, item) => acc + item.qty * item.price,
-    0,
-  );
-  const taxableAmount = Math.max(0, subtotal - (po.discount || 0));
+  // Rumus tunggal ada di lib/po-calc.ts (sama persis dgn form create/edit).
+  const { tax, pph_amount, total_price } = computePoFinancials({
+    items: po.items,
+    discount: po.discount,
+    postage: po.postage,
+    taxIncluded: po.tax_included,
+    ppnRate: po.ppn_rate,
+    manualTax: po.tax,
+    pphRate: po.pph_rate,
+  });
 
-  let tax: number;
-  if (po.tax_included) {
-    tax = 0;
-  } else if (po.ppn_rate != null) {
-    tax = taxableAmount * (po.ppn_rate / 100);
-  } else {
-    tax = po.tax || 0;
-  }
-
-  const pphAmount = (taxableAmount * (po.pph_rate || 0)) / 100;
-  const totalPrice = taxableAmount - pphAmount + tax + (po.postage || 0);
-
-  return { tax, pph_amount: pphAmount, total_price: totalPrice };
+  return { tax, pph_amount, total_price };
 };
 
 export const createPurchaseOrder = async (

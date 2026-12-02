@@ -27,6 +27,7 @@ import { useListUrlParams } from "@/hooks/use-list-url-params";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { paginateRows, sortRows } from "@/lib/client-list";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { PcGlossaryButton } from "@/components/petty-cash/PcGlossary";
 import {
   canCloseVoucherRemainder,
@@ -617,7 +618,7 @@ export default function PengajuanSayaClient() {
   ) {
     nextSteps.push({
       hint: `Voucher disetujui - sisa ${formatCurrency(
-        selectedVoucher.total_amount - drawnOf(selectedVoucher),
+        sumMoney([selectedVoucher.total_amount, -drawnOf(selectedVoucher)]),
       )} bisa ditarik.`,
       action: (
         <Button key="tarik" onClick={() => setDrawTarget(selectedVoucher)}>

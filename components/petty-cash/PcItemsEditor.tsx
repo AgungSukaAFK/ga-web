@@ -53,6 +53,7 @@ import {
   pettyCashBarangCoaFor,
 } from "@/services/pettyCashBarangService";
 import { formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { Plus, Trash2 } from "lucide-react";
 
 const UOM_COMBOBOX_DATA = [...UOM_OPTIONS]
@@ -102,7 +103,7 @@ const toItems = (rows: ItemRow[]): PettyCashPengajuanItem[] =>
     uom: r.uom,
     qty: Number(r.qty) || 0,
     unit_price: r.unit_price,
-    subtotal: (Number(r.qty) || 0) * r.unit_price,
+    subtotal: lineTotal(r.qty, r.unit_price),
     note: r.note.trim() || null,
     coa: r.coa,
   }));
@@ -192,9 +193,8 @@ export function PcItemsEditor({
   const removeRow = (rowKey: string) =>
     setRows((prev) => prev.filter((it) => it._rowKey !== rowKey));
 
-  const totalAmount = rows.reduce(
-    (sum, it) => sum + (Number(it.qty) || 0) * (it.unit_price || 0),
-    0,
+  const totalAmount = sumMoney(
+    rows.map((it) => lineTotal(it.qty, it.unit_price)),
   );
 
   const renderCoaCell = (row: ItemRow) => {
@@ -385,9 +385,7 @@ export function PcItemsEditor({
                     />
                   </TableCell>
                   <TableCell className="text-right font-mono text-sm">
-                    {formatCurrency(
-                      (Number(it.qty) || 0) * (it.unit_price || 0),
-                    )}
+                    {formatCurrency(lineTotal(it.qty, it.unit_price))}
                   </TableCell>
                   <TableCell>
                     <Input

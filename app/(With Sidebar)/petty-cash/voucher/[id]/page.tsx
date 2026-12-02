@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/table";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import {
   fetchVoucherById,
   approveVoucherStep,
@@ -441,9 +442,11 @@ function VoucherDetailContent({ id }: { id: string }) {
               <CardContent>
                 {(() => {
                   const subVouchers = doc.petty_cash_sub_voucher ?? [];
-                  const drawn = subVouchers
-                    .filter((sv) => sv.status !== "Dibatalkan")
-                    .reduce((sum, sv) => sum + sv.amount, 0);
+                  const drawn = sumMoney(
+                    subVouchers
+                      .filter((sv) => sv.status !== "Dibatalkan")
+                      .map((sv) => sv.amount),
+                  );
                   return (
                     <div className="space-y-3">
                       <p className="text-sm text-muted-foreground">

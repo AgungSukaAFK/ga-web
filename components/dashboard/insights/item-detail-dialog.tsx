@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import {
   fetchItemDetail,
   type InsightRangeInput,
@@ -167,7 +168,7 @@ export function ItemDetailDialog({
   const poRows = data?.po ?? [];
   const mrCount = new Set(mrRows.map((r) => r.mr_id)).size;
   const poCount = new Set(poRows.map((r) => r.po_id)).size;
-  const poValue = poRows.reduce((acc, r) => acc + r.line_total, 0);
+  const poValue = sumMoney(poRows.map((r) => r.line_total));
   const avgPrice = (() => {
     const qty = poRows.reduce((acc, r) => acc + r.qty, 0);
     return qty > 0 ? poValue / qty : null;

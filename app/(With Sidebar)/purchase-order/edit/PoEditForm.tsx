@@ -45,6 +45,8 @@ import {
 } from "@/services/purchaseOrderService";
 import { formatDateWithTime, formatCurrency } from "@/lib/utils";
 import { withAssetMarker } from "@/lib/poAssetMarker";
+import { lineTotal, moneyEquals, roundMoney, sumMoney } from "@/lib/money";
+import { computePoFinancials, poSubtotal } from "@/lib/po-calc";
 import {
   AlertTriangle,
   Loader2,
@@ -580,10 +582,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
           setTaxMode("manual");
         } else {
           setIsTaxIncluded(false);
-          const subtotalSaatLoad = initialData.items.reduce(
-            (acc, item) => acc + item.qty * item.price,
-            0,
-          );
+          const subtotalSaatLoad = poSubtotal(initialData.items);
           if (
             subtotalSaatLoad > 0 &&
             Math.abs((initialData.tax ?? 0) - subtotalSaatLoad * 0.11) < 1
@@ -603,47 +602,40 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
   useEffect(() => {
     if (!poForm) return;
 
-    // A. Subtotal
-    const subtotal = poForm.items.reduce(
-      (acc, item) => acc + item.qty * item.price,
-      0,
-    );
-
-    // B. DPP
-    const taxableAmount = Math.max(0, subtotal - (poForm.discount || 0));
-
-    // C. PPN
-    let calculatedTax = 0;
-    if (isTaxIncluded) {
-      calculatedTax = 0; // Tax 0 karena sudah include di harga item
-    } else if (taxMode === "percentage") {
-      calculatedTax = taxableAmount * (taxPercentage / 100);
-    } else {
-      calculatedTax = poForm.tax || 0;
-    }
-
-    // D. PPH
     const selectedPph =
       PPH_OPTIONS.find((opt) => opt.value === pphType) || PPH_OPTIONS[0];
-    const pphAmount = (taxableAmount * selectedPph.rate) / 100;
-
-    // E. Grand Total
-    const grandTotal =
-      taxableAmount - pphAmount + calculatedTax + (poForm.postage || 0);
 
     setPoForm((prev) => {
       if (!prev) return null;
-      // Update only if changed to avoid infinite loop
+      // Subtotal -> DPP -> PPN -> PPh -> grand total (lib/po-calc.ts).
+      // Mode manual: nominal PPN dari input user (prev.tax).
+      const {
+        tax: calculatedTax,
+        pph_amount: pphAmount,
+        total_price: grandTotal,
+      } = computePoFinancials({
+        items: prev.items,
+        discount: prev.discount,
+        postage: prev.postage,
+        taxIncluded: isTaxIncluded,
+        ppnRate: taxMode === "percentage" ? taxPercentage : null,
+        manualTax: prev.tax,
+        pphRate: selectedPph.rate,
+      });
+
+      // Update only if changed to avoid infinite loop. Nominal dibandingkan
+      // setelah dibulatkan: nilai dari DB (mis. 20166.3) vs hasil hitung
+      // tidak boleh dianggap "berubah" hanya karena sampah float.
       const newTax =
         taxMode !== "manual" || isTaxIncluded ? calculatedTax : prev.tax;
       const newPpnRate =
         isTaxIncluded || taxMode === "percentage" ? taxPercentage : null;
 
       if (
-        prev.tax !== newTax ||
-        prev.total_price !== grandTotal ||
+        !moneyEquals(prev.tax, newTax) ||
+        !moneyEquals(prev.total_price, grandTotal) ||
         prev.pph_type !== (pphType === "none" ? null : pphType) ||
-        prev.pph_amount !== pphAmount ||
+        !moneyEquals(prev.pph_amount, pphAmount) ||
         prev.tax_included !== isTaxIncluded ||
         prev.ppn_rate !== newPpnRate
       ) {
@@ -674,19 +666,19 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
   useEffect(() => {
     if (!poForm || taxMode !== "manual" || isTaxIncluded) return;
 
-    const subtotal = poForm.items.reduce(
-      (acc, item) => acc + item.qty * item.price,
-      0,
-    );
-    const taxableAmount = Math.max(0, subtotal - (poForm.discount || 0));
     const selectedPph =
       PPH_OPTIONS.find((opt) => opt.value === pphType) || PPH_OPTIONS[0];
-    const pphAmount = (taxableAmount * selectedPph.rate) / 100;
+    const { total_price: grandTotal } = computePoFinancials({
+      items: poForm.items,
+      discount: poForm.discount,
+      postage: poForm.postage,
+      taxIncluded: false,
+      ppnRate: null,
+      manualTax: poForm.tax,
+      pphRate: selectedPph.rate,
+    });
 
-    const grandTotal =
-      taxableAmount - pphAmount + (poForm.tax || 0) + (poForm.postage || 0);
-
-    if (poForm.total_price !== grandTotal) {
+    if (!moneyEquals(poForm.total_price, grandTotal)) {
       setPoForm((prev) => (prev ? { ...prev, total_price: grandTotal } : null));
     }
   }, [
@@ -751,7 +743,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
       (itemToUpdate[field] as number) = Number(value) < 0 ? 0 : Number(value);
     else (itemToUpdate[field] as string) = String(value);
 
-    itemToUpdate.total_price = itemToUpdate.qty * itemToUpdate.price;
+    itemToUpdate.total_price = lineTotal(itemToUpdate.qty, itemToUpdate.price);
     newItems[index] = itemToUpdate;
     setPoForm((prev) => (prev ? { ...prev, items: newItems } : null));
   };
@@ -773,7 +765,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                 qty: 1,
                 uom: barang.uom || "Pcs",
                 price: barang.last_purchase_price || 0,
-                total_price: barang.last_purchase_price || 0,
+                total_price: lineTotal(1, barang.last_purchase_price || 0),
                 vendor_name: "",
                 is_asset: barang.is_asset,
               },
@@ -838,7 +830,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
 
     if (barang.last_purchase_price && barang.last_purchase_price > 0) {
       item.price = barang.last_purchase_price;
-      item.total_price = item.qty * item.price;
+      item.total_price = lineTotal(item.qty, item.price);
       toast.success("Barang diganti & harga diperbarui.");
     } else {
       toast.success("Barang diganti (Harga tetap).");
@@ -871,7 +863,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
     const updatedItems = [...poForm.items];
     updatedItems[editingItemIndex] = {
       ...itemFormData,
-      total_price: itemFormData.qty * itemFormData.price,
+      total_price: lineTotal(itemFormData.qty, itemFormData.price),
     };
     setPoForm({ ...poForm, items: updatedItems });
     setEditingItemIndex(null);
@@ -1193,10 +1185,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
   );
   const approvals = Array.isArray(poForm.approvals) ? poForm.approvals : [];
 
-  const subtotal = poForm.items.reduce(
-    (acc, item) => acc + item.qty * item.price,
-    0,
-  );
+  const subtotal = poSubtotal(poForm.items);
   const isBusy =
     actionLoading || isUploadingPO || isUploadingFinance || isUploadingPurchasing;
 
@@ -1355,7 +1344,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                 <div className="flex justify-between gap-2 text-muted-foreground italic">
                   <span>PPN ({taxPercentage}%, sudah termasuk harga)</span>
                   <span className="tabular-nums">
-                    {formatCurrency(subtotal * (taxPercentage / 100))}
+                    {formatCurrency(roundMoney((subtotal * taxPercentage) / 100))}
                   </span>
                 </div>
               )}
@@ -1599,7 +1588,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                         {formatCurrency(order.estimasi_harga)}
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        {formatCurrency(Number(order.qty) * order.estimasi_harga)}
+                        {formatCurrency(lineTotal(order.qty, order.estimasi_harga))}
                       </TableCell>
                       <TableCell>
                         {order.url && (
@@ -1908,7 +1897,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                           </span>
                           <span className="font-medium text-primary">
                             {formatCurrency(
-                              (poForm.total_price * dpPercentage) / 100,
+                              roundMoney((poForm.total_price * dpPercentage) / 100),
                             )}
                           </span>
                         </div>
@@ -1918,8 +1907,10 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                           </span>
                           <span className="font-medium text-green-600">
                             {formatCurrency(
-                              poForm.total_price -
-                                (poForm.total_price * dpPercentage) / 100,
+                              sumMoney([
+                                poForm.total_price,
+                                -roundMoney((poForm.total_price * dpPercentage) / 100),
+                              ]),
                             )}
                           </span>
                         </div>

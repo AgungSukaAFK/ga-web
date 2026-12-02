@@ -102,6 +102,7 @@ import {
   getWeekOfMonth,
 } from "@/lib/weekOfMonth";
 import { cn, formatCurrency, getLocalDateString } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import {
   Loader2,
   Send,
@@ -260,7 +261,7 @@ export default function InputPengajuanClient() {
   const itemsCoa: "GMI" | "GIS" | null = isLourdes
     ? lourdesCoa
     : ((profile?.company as "GMI" | "GIS" | undefined) ?? null);
-  const totalAmount = items.reduce((sum, it) => sum + it.subtotal, 0);
+  const totalAmount = sumMoney(items.map((it) => it.subtotal));
 
   // Terapkan Template Pengajuan (?template=<id>, lihat
   // PettyCashPengajuanTemplateClient.tsx) - `coa` tiap item template
@@ -950,7 +951,7 @@ export default function InputPengajuanClient() {
                     itemsCoa &&
                     pettyCashBarangCoaFor(catalog, itemsCoa)) ||
                   it.category,
-                subtotal: it.qty * it.unit_price,
+                subtotal: lineTotal(it.qty, it.unit_price),
               };
             })}
             onChange={setItems}

@@ -9,6 +9,7 @@
 "use client";
 
 import { cn, formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 
 export interface PcBudgetRow {
   label: string;
@@ -54,7 +55,7 @@ function BudgetProgressRow({ row }: { row: PcBudgetRow }) {
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">
         <span>Terpakai {formatCurrency(row.used)}</span>
-        <span>Sisa {formatCurrency(Math.max(0, row.total - row.used))}</span>
+        <span>Sisa {formatCurrency(Math.max(0, sumMoney([row.total, -row.used])))}</span>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CostCenter, CostCenterHistory, Profile } from "@/type";
 import { toast } from "@/lib/toast";
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
+import { sumMoney } from "@/lib/money";
 
 const supabase = createClient();
 
@@ -140,7 +141,7 @@ export const updateCostCenterBudget = async (
   if (fetchError) throw fetchError;
 
   // Hitung perubahan
-  const changeAmount = newCurrentBudget - oldData.current_budget;
+  const changeAmount = sumMoney([newCurrentBudget, -oldData.current_budget]);
 
   // Gunakan transaction untuk memastikan konsistensi
   const { error: updateError } = await supabase

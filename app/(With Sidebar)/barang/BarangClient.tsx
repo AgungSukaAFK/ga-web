@@ -317,6 +317,7 @@ export default function BarangClient() {
         dataToExport,
         `Master_Barang_${useFilters ? "Filter" : "Semua"}_${new Date().toISOString().split("T")[0]}.xlsx`,
         "Data Barang",
+        ["Harga Ref"],
       );
       toast.success("File Excel berhasil didownload!", { id: toastId });
     } catch (error: any) {

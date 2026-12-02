@@ -58,6 +58,7 @@ import {
   PettyCashPengajuanItem,
 } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
+import { formatMoneyNumber } from "@/lib/money";
 import { fetchActiveBudgets } from "@/services/pettyCashBudgetService";
 import { fetchVoucherOwnerBankAccounts } from "@/services/pettyCashVoucherService";
 import { EMPTY_PC_PAYMENT, validatePcPayment } from "@/lib/pcPayment";
@@ -306,7 +307,7 @@ export function PcEditAndApproveDialog({
                     <SearchableSelectItem key={b.id} value={String(b.id)}>
                       {b.name} ({b.department}
                       {b.site ? ` - ${b.site}` : ""}) - Sisa{" "}
-                      {b.current_budget.toLocaleString("id-ID")}
+                      {formatMoneyNumber(b.current_budget)}
                     </SearchableSelectItem>
                   ))}
                 </SearchableSelectContent>

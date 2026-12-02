@@ -35,6 +35,7 @@ import { formatAdminName } from "@/lib/approvalOverride";
 import { getPcApprovalLevel } from "@/lib/pcApprovalFlow";
 import { PcPenarikanSummary } from "@/lib/pcChain";
 import { PettyCashPengajuanApprover, PettyCashPengajuanItem } from "@/type";
+import { formatMoneyNumber, sumMoney } from "@/lib/money";
 
 export interface PcPrintSignature {
   label: string;
@@ -128,7 +129,12 @@ type DeklarasiRow =
 // bawaan (mis. text-xs di <table>).
 const PRINT_CSS = `#printable-po-a4 .pcx-font-size-5-5pt{font-size:5.5pt}#printable-po-a4 .pcx-font-size-6-5pt{font-size:6.5pt}#printable-po-a4 .pcx-font-size-6pt{font-size:6pt}#printable-po-a4 .pcx-font-size-7-5pt{font-size:7.5pt}#printable-po-a4 .pcx-font-size-8pt{font-size:8pt}#printable-po-a4 .pcx-height-20mm{height:20mm}#printable-po-a4 .pcx-height-44px{height:44px}#printable-po-a4 .pcx-height-50px{height:50px}#printable-po-a4 .pcx-overflow-wrap-anywhere{overflow-wrap:anywhere}#printable-po-a4 .pcx-width-12{width:12%}#printable-po-a4 .pcx-width-14{width:14%}#printable-po-a4 .pcx-width-15{width:15%}#printable-po-a4 .pcx-width-21{width:21%}#printable-po-a4 .pcx-width-22{width:22%}#printable-po-a4 .pcx-width-34{width:34%}#printable-po-a4 .pcx-width-42{width:42%}#printable-po-a4 .pcx-width-44px{width:44px}#printable-po-a4 .pcx-width-5{width:5%}#printable-po-a4 .pcx-width-6{width:6%}#printable-po-a4 .pcx-width-60{width:60%}#printable-po-a4 .pcx-width-7{width:7%}#printable-po-a4 .pcx-width-71{width:71%}#printable-po-a4 .pcx-width-90px{width:90px}#printable-po-a4 .pcx-total-row{background:#fef08a}#printable-po-a4 .pcx-pt-1px{padding-top:1px}`;
 
+// Nominal uang: s.d. MONEY_DECIMALS digit desimal (lib/money.ts).
 const formatNumber = (value: number | null | undefined) =>
+  formatMoneyNumber(value);
+
+// Qty (bukan uang): tetap maks 2 desimal seperti sebelumnya.
+const formatQty = (value: number | null | undefined) =>
   new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(
     Number(value) || 0,
   );
@@ -206,7 +212,7 @@ export function PrintablePettyCashDocument({
   const coaTotals = new Map<string, number>();
   for (const it of items) {
     const key = it.coa ?? "-";
-    coaTotals.set(key, (coaTotals.get(key) ?? 0) + it.subtotal);
+    coaTotals.set(key, sumMoney([coaTotals.get(key) ?? 0, it.subtotal]));
   }
 
   const approverList = approvals ?? [];
@@ -267,7 +273,7 @@ export function PrintablePettyCashDocument({
       });
     }
     for (const item of items) {
-      saldo -= item.subtotal;
+      saldo = sumMoney([saldo, -item.subtotal]);
       deklarasiRows.push({ kind: "out", item, amount: item.subtotal, saldo });
     }
   }
@@ -422,7 +428,7 @@ export function PrintablePettyCashDocument({
       </td>
       <td className={`${cell} text-center`}>{item.coa || "-"}</td>
       <td className={cell}>{item.category || "-"}</td>
-      <td className={`${cell} text-center`}>{formatNumber(item.qty)}</td>
+      <td className={`${cell} text-center`}>{formatQty(item.qty)}</td>
       <td className={`${cell} text-center pcx-overflow-wrap-anywhere`}>{item.uom || "-"}</td>
       <td className={`${cell} text-right whitespace-nowrap`}>
         {formatNumber(item.unit_price)}
@@ -457,7 +463,7 @@ export function PrintablePettyCashDocument({
               </span>
               <span className="pcx-font-size-5-5pt text-gray-600">
                 {" "}
-                ({formatNumber(row.item.qty)} {row.item.uom || ""} x{" "}
+                ({formatQty(row.item.qty)} {row.item.uom || ""} x{" "}
                 {formatNumber(row.item.unit_price)})
               </span>
             </>
@@ -682,8 +688,8 @@ export function PrintablePettyCashDocument({
   };
 
   // ---------- Penutup ----------
-  const totalPemakaian = items.reduce((sum, it) => sum + it.subtotal, 0);
-  const sisa = received - totalPemakaian;
+  const totalPemakaian = sumMoney(items.map((it) => it.subtotal));
+  const sisa = sumMoney([received, -totalPemakaian]);
 
   const renderOutro = () =>
     isDeklarasi ? (

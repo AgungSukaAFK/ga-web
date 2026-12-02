@@ -24,6 +24,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -51,6 +52,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
 import { formatCurrency } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { PettyCashSubVoucherItem } from "@/type";
 import { PcCoaBadge } from "./PcCoaBadge";
 import { Loader2, ShieldAlert } from "lucide-react";
@@ -113,15 +115,15 @@ export function PcAdminForceEditSubVoucherDialog({
               [field]: value,
               subtotal:
                 field === "qty"
-                  ? value * row.unit_price
-                  : row.qty * value,
+                  ? lineTotal(value, row.unit_price)
+                  : lineTotal(row.qty, value),
             }
           : row,
       ),
     );
   };
 
-  const total = items.reduce((sum, it) => sum + it.subtotal, 0);
+  const total = sumMoney(items.map((it) => it.subtotal));
 
   const handleSubmit = async () => {
     if (items.some((it) => !it.qty || it.qty <= 0))
@@ -197,12 +199,10 @@ export function PcAdminForceEditSubVoucherDialog({
                       />
                     </TableCell>
                     <TableCell>
-                      <Input
-                        type="number"
-                        min={0}
+                      <CurrencyInput
                         value={row.unit_price}
-                        onChange={(e) =>
-                          updateRow(idx, "unit_price", Number(e.target.value))
+                        onValueChange={(value) =>
+                          updateRow(idx, "unit_price", value)
                         }
                       />
                     </TableCell>

@@ -40,6 +40,7 @@ import {
   rejectApproval,
 } from "@/lib/pcApprovalFlow";
 import { generateRandomId } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { getActiveDoc } from "@/lib/pcChain";
 import {
   normalizePcPayment,
@@ -546,7 +547,7 @@ export const editAndApproveVoucherStep = async (
     if (paymentError) throw new Error(paymentError);
   }
 
-  const totalAmount = edits.items.reduce((sum, i) => sum + i.subtotal, 0);
+  const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
   const { error } = await supabase
     .from("petty_cash_voucher")

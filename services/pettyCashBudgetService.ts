@@ -19,6 +19,7 @@ import { orIlikePattern } from "@/lib/supabase/search-filter";
 import { createClient } from "@/lib/supabase/client";
 import { PettyCashBudget, PettyCashBudgetHistory, Profile } from "@/type";
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
+import { sumMoney } from "@/lib/money";
 
 const supabase = createClient();
 
@@ -227,7 +228,7 @@ export const updateBudgetAmount = async (
     .single();
   if (fetchError) throw fetchError;
 
-  const changeAmount = newCurrentBudget - oldData.current_budget;
+  const changeAmount = sumMoney([newCurrentBudget, -oldData.current_budget]);
 
   const { error: updateError } = await supabase
     .from("petty_cash_budget")

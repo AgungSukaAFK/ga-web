@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import { toEmbedArray } from "@/lib/pcChain";
 import { PettyCashPembatalan } from "@/type";
 import { PcEskalasiBadge } from "./PcEskalasiBadge";
@@ -53,7 +54,7 @@ export function PcPembatalanConfirmPanel({
       (sv) => sv.status === "Selesai",
     ),
   );
-  const refund = unpaid.reduce((sum, sv) => sum + Number(sv.amount), 0);
+  const refund = sumMoney(unpaid.map((sv) => sv.amount));
 
   const rows: [string, React.ReactNode][] = [
     ["Pemohon", pembatalan.users_with_profiles?.nama || "-"],

@@ -15,6 +15,7 @@
 // rantai Pengajuan.
 
 import { formatCurrency } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import {
   getActiveDoc,
   deklarasiHref,
@@ -229,8 +230,8 @@ export const computePcOverallStatus = (
   // totalnya menutup total_amount (lihat komentar PC_VOUCHER_STATUS_OPTIONS,
   // type/enum.ts) - selama masih ada sisa yang belum ditarik, ini tetap
   // "Approved" & requester BOLEH menarik lagi kapan saja.
-  const totalDitarik = subVouchers.reduce((sum, sv) => sum + sv.amount, 0);
-  const sisa = voucher.total_amount - totalDitarik;
+  const totalDitarik = sumMoney(subVouchers.map((sv) => sv.amount));
+  const sisa = sumMoney([voucher.total_amount, -totalDitarik]);
   if (sisa > 0 && !voucher.closed_remainder) {
     return statusOf("sebagian_tuntas", {
       label: "Sebagian Tuntas, Sisa Bisa Ditarik",

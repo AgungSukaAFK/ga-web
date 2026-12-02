@@ -10,6 +10,7 @@ import type { FormSummaryCheck } from "@/components/form-summary-panel";
 import type { MaterialRequest } from "@/type";
 import { extractPlainText } from "@/lib/rich-content";
 import { formatCurrency, formatDateFriendly } from "@/lib/utils";
+import { lineTotal, sumMoney } from "@/lib/money";
 import { WAJIB_LAMPIRAN_KATEGORI } from "@/lib/constants/mr";
 
 /** id elemen tujuan scroll - pasang di wrapper field/section halaman. */
@@ -42,9 +43,8 @@ export function buildMrEditChecks(
   const attachments = Array.isArray(mr.attachments) ? mr.attachments : [];
   const approvals = Array.isArray(mr.approvals) ? mr.approvals : [];
   const invalidOrderCount = orders.filter((o) => !o.barang_id).length;
-  const totalCost = orders.reduce(
-    (acc, o) => acc + (Number(o.qty) || 0) * (Number(o.estimasi_harga) || 0),
-    0,
+  const totalCost = sumMoney(
+    orders.map((o) => lineTotal(o.qty, o.estimasi_harga)),
   );
   const remarksText = extractPlainText(mr.remarks);
   const lampiranWajib = WAJIB_LAMPIRAN_KATEGORI.includes(mr.kategori);

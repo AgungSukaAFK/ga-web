@@ -34,6 +34,7 @@ import {
   hasFinanceApprover,
 } from "@/lib/pcApprovalFlow";
 import { generateRandomId } from "@/lib/utils";
+import { sumMoney } from "@/lib/money";
 import {
   notifyOnPcApproval,
   notifyOnPcSubmitted,
@@ -496,7 +497,7 @@ export const editAndApproveDeklarasiStep = async (
   const result = buildEditAndApproveUpdate(deklarasi, userId, userName);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
-  const totalAmount = edits.items.reduce((sum, i) => sum + i.subtotal, 0);
+  const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
   const { error } = await supabase
     .from("petty_cash_deklarasi")

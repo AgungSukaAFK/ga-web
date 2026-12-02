@@ -34,6 +34,7 @@ import {
   cn,
   calculatePriority, // Import helper prioritas
 } from "@/lib/utils";
+import { lineTotal } from "@/lib/money";
 import {
   AlertTriangle,
   ArrowDown,
@@ -778,7 +779,7 @@ function ValidateMRPageContent({ params }: { params: { id: string } }) {
                     {formatCurrency(item.estimasi_harga)}
                   </TableCell>
                   <TableCell className="text-right font-medium">
-                    {formatCurrency(Number(item.qty) * item.estimasi_harga)}
+                    {formatCurrency(lineTotal(item.qty, item.estimasi_harga))}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground italic max-w-[220px]">
                     {item.note ? <NoteWithLinks text={item.note} /> : "-"}
