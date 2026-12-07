@@ -75,7 +75,7 @@ export function CreateUserDialog({
     e.preventDefault();
     setSaving(true);
     try {
-      await createUserByAdmin({
+      const result = await createUserByAdmin({
         email: form.email,
         password: form.password,
         nama: form.nama,
@@ -85,6 +85,7 @@ export function CreateUserDialog({
         department: form.department || null,
         company: form.company || null,
       });
+      if (!result.ok) throw new Error(result.error);
       toast.success("User berhasil dibuat", {
         description: `${form.nama} sudah bisa login dengan email/NRP & password tersebut.`,
       });

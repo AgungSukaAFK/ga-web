@@ -26,7 +26,8 @@ export function ResetPasswordCard({
     e.preventDefault();
     setSaving(true);
     try {
-      await resetUserPasswordByITAdmin(userId, password);
+      const result = await resetUserPasswordByITAdmin(userId, password);
+      if (!result.ok) throw new Error(result.error);
       toast.success("Password berhasil direset", {
         description: `Beritahu ${userName} password barunya, lalu minta ganti sendiri lewat halaman Profil.`,
       });

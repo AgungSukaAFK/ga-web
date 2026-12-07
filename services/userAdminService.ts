@@ -41,7 +41,34 @@ async function requireAdmin() {
  * Pakai service-role karena auth.admin.createUser butuh hak penuh. Row
  * profiles dibuat otomatis oleh trigger handle_new_user, lalu diisi di sini.
  */
+// Catatan: di build production Next.js menyamarkan pesan Error yang di-throw
+// dari server action ("An error occurred in the Server Components render...").
+// Karena itu fungsi publik di bawah MENGEMBALIKAN { error } alih-alih throw,
+// supaya pesan aslinya sampai ke toast di client.
+export type ActionResult<T = undefined> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
+
+async function runAction<T>(
+  name: string,
+  fn: () => Promise<T>,
+): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error(`[${name}]`, e);
+    return { ok: false, error: message };
+  }
+}
+
 export async function createUserByAdmin(
+  input: CreateUserInput,
+): Promise<ActionResult<{ id: string }>> {
+  return runAction("createUserByAdmin", () => createUserByAdminImpl(input));
+}
+
+async function createUserByAdminImpl(
   input: CreateUserInput,
 ): Promise<{ id: string }> {
   const adminProfile = await requireAdmin();
@@ -120,6 +147,16 @@ export async function createUserByAdmin(
  * /profile yang wajib verifikasi password lama.
  */
 export async function resetUserPasswordByITAdmin(
+  userId: string,
+  newPassword: string,
+): Promise<ActionResult> {
+  return runAction("resetUserPasswordByITAdmin", async () => {
+    await resetUserPasswordByITAdminImpl(userId, newPassword);
+    return undefined;
+  });
+}
+
+async function resetUserPasswordByITAdminImpl(
   userId: string,
   newPassword: string,
 ): Promise<void> {
