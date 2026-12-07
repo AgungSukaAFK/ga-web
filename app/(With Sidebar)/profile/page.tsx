@@ -50,6 +50,7 @@ import { uploadAttachmentDirect } from "@/lib/uploadDirect";
 import { removeAttachmentVps } from "@/services/storageService";
 import { AVATAR_UPDATED_EVENT, getInitials } from "@/lib/avatar";
 import { setCachedAvatar } from "@/lib/avatar-cache";
+import { AccountHistoryCard } from "@/components/account-history-card";
 
 // REVISI: Tambahkan nrp dan company ke tipe Profile
 type Profile = {
@@ -66,6 +67,9 @@ export default function Dashboard() {
   const [editMode, setEditMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  // Dinaikkan setiap ada perubahan supaya Riwayat Perubahan Akun dimuat ulang.
+  const [historyKey, setHistoryKey] = useState(0);
+  const bumpHistory = () => setHistoryKey((k) => k + 1);
   const [profile, setProfile] = useState<Profile | null>(null);
   // REVISI: Tambahkan nrp dan company ke formData
   const [formData, setFormData] = useState<Profile>({
@@ -227,6 +231,7 @@ export default function Dashboard() {
       setEditMode(false);
       setUpdateSuccess(true);
       toast.success("Profil berhasil diperbarui!"); // Tambahkan notifikasi sukses
+      bumpHistory();
     } catch (error: any) {
       console.error("Error updating profile:", error.message);
       setUpdateError("Gagal memperbarui profil: " + error.message);
@@ -284,6 +289,7 @@ export default function Dashboard() {
       if (updateError) throw updateError;
 
       toast.success("Password berhasil diubah.");
+      bumpHistory();
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -333,6 +339,7 @@ export default function Dashboard() {
       throw err;
     }
     toast.success("Foto profil berhasil diperbarui.");
+    bumpHistory();
   };
 
   const handleRemoveAvatar = async () => {
@@ -340,6 +347,7 @@ export default function Dashboard() {
     try {
       await applyAvatarUrl(null);
       toast.success("Foto profil dihapus.");
+      bumpHistory();
     } catch (err: any) {
       toast.error("Gagal menghapus foto profil", { description: err.message });
     } finally {
@@ -775,6 +783,13 @@ export default function Dashboard() {
             </div>
           )}
         </Content>
+        {user && (
+          <AccountHistoryCard
+            userId={user.id}
+            viewerId={user.id}
+            refreshKey={historyKey}
+          />
+        )}
       </div>
       <ProfileAvatarDialog
         open={isAvatarDialogOpen}

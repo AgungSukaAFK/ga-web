@@ -39,6 +39,8 @@ import { AvatarViewerDialog } from "@/components/avatar-viewer-dialog";
 import { setCachedAvatar } from "@/lib/avatar-cache";
 import { isITAdmin } from "@/lib/constants/departments";
 import { ResetPasswordCard } from "./ResetPasswordCard";
+import { ChangeEmailCard } from "./ChangeEmailCard";
+import { AccountHistoryCard } from "@/components/account-history-card";
 
 // REVISI: Tipe Profile diperbarui sesuai skema database
 type Profile = {
@@ -142,6 +144,9 @@ function EditUserPageContent({ params }: { params: { userid: string } }) {
   const [canResetPassword, setCanResetPassword] = useState(false);
   const [isAvatarViewerOpen, setIsAvatarViewerOpen] = useState(false);
   const [isRemovingAvatar, setIsRemovingAvatar] = useState(false);
+  // Dinaikkan setiap ada perubahan supaya Riwayat Perubahan Akun dimuat ulang.
+  const [historyKey, setHistoryKey] = useState(0);
+  const bumpHistory = () => setHistoryKey((k) => k + 1);
   const router = useRouter();
   const { userid } = params;
 
@@ -254,6 +259,7 @@ function EditUserPageContent({ params }: { params: { userid: string } }) {
       setEditMode(false);
       setUpdateSuccess(true);
       toast.success("Profil berhasil diperbarui!");
+      bumpHistory();
     } catch (error: any) {
       console.error("Error updating profile:", error.message);
       setUpdateError("Gagal memperbarui profil: " + error.message);
@@ -299,6 +305,7 @@ function EditUserPageContent({ params }: { params: { userid: string } }) {
       setUser((prev) => (prev ? { ...prev, avatar_url: null } : prev));
       setCachedAvatar(user.id, null);
       toast.success("Foto profil berhasil dihapus.");
+      bumpHistory();
     } catch (error: any) {
       console.error("Error removing avatar:", error.message);
       toast.error("Gagal menghapus foto profil", {
@@ -324,6 +331,7 @@ function EditUserPageContent({ params }: { params: { userid: string } }) {
       if (error) throw error;
 
       setUser((prev) => (prev ? { ...prev, is_active: nextActive } : prev));
+      bumpHistory();
       toast.success(
         nextActive
           ? "Akun berhasil diaktifkan kembali."
@@ -667,11 +675,29 @@ function EditUserPageContent({ params }: { params: { userid: string } }) {
         </Content>
 
         {canResetPassword && user.id !== currentUserId && (
-          <ResetPasswordCard
-            userId={user.id}
-            userName={user.nama || user.email}
-          />
+          <>
+            <ChangeEmailCard
+              userId={user.id}
+              userName={user.nama || user.email}
+              currentEmail={user.email || ""}
+              onChanged={(email) => {
+                setUser((prev) => (prev ? { ...prev, email } : prev));
+                bumpHistory();
+              }}
+            />
+            <ResetPasswordCard
+              userId={user.id}
+              userName={user.nama || user.email}
+              onDone={bumpHistory}
+            />
+          </>
         )}
+
+        <AccountHistoryCard
+          userId={user.id}
+          viewerId={currentUserId}
+          refreshKey={historyKey}
+        />
       </div>
 
       {user.avatar_url && (

@@ -15,9 +15,11 @@ import { resetUserPasswordByITAdmin } from "@/services/userAdminService";
 export function ResetPasswordCard({
   userId,
   userName,
+  onDone,
 }: {
   userId: string;
   userName: string;
+  onDone?: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -32,6 +34,7 @@ export function ResetPasswordCard({
         description: `Beritahu ${userName} password barunya, lalu minta ganti sendiri lewat halaman Profil.`,
       });
       setPassword("");
+      onDone?.();
     } catch (error: any) {
       toast.error("Gagal mereset password", { description: error.message });
     } finally {
