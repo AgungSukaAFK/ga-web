@@ -122,6 +122,10 @@ import {
 } from "@/components/ui/popover";
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { logActivity } from "@/services/logService";
+import {
+  applyMrSyncPlan,
+  planMrEditAgainstPos,
+} from "@/services/mrPoSyncService";
 import { diffMrChanges } from "@/lib/document-change-log";
 import {
   applyAdminMrApprovalEffects,
@@ -398,11 +402,41 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
       return;
     }
 
+    // Item yang sudah ter-PO / Stok GA / diterima tidak boleh dihapus atau
+    // diganti barangnya, qty tidak boleh di bawah qty ter-PO; status/level
+    // item ikut qty baru - lihat services/mrPoSyncService.ts.
+    let itemPlan: Awaited<ReturnType<typeof planMrEditAgainstPos>>;
+    try {
+      itemPlan = await planMrEditAgainstPos(
+        Number(mr.id),
+        mr.kode_mr,
+        approvalPlan.status,
+        mr.orders,
+        currentUser.id,
+      );
+    } catch (err: any) {
+      setActionLoading(false);
+      toast.error("Gagal menyimpan perubahan", {
+        id: toastId,
+        description: err.message,
+      });
+      return;
+    }
+    if (itemPlan.blockers.length) {
+      setActionLoading(false);
+      toast.error("Item MR tidak bisa disimpan", {
+        id: toastId,
+        description: itemPlan.blockers.join(" "),
+      });
+      return;
+    }
+
     // Hapus field relasi sebelum update
     const { cost_center, users_with_profiles, ...restOfData } = mr as any;
 
     const updateData = {
       ...restOfData,
+      orders: itemPlan.orders,
       cost_estimation: String(mr.cost_estimation),
       cost_center_id: mr.cost_center_id,
       prioritas: mr.prioritas,
@@ -449,6 +483,16 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
         creatorId: mr.userid,
         actorId: currentUser.id,
         actorName: userProfile?.nama || "Unknown",
+      });
+      // Status MR ikut agregat item yang berubah - kecuali admin sengaja
+      // mengubah status MR di simpan yang sama (pilihan admin dihormati).
+      const statusUnchangedByAdmin =
+        approvalPlan.status === approvalBaselineRef.current?.status;
+      await applyMrSyncPlan(statusUnchangedByAdmin ? itemPlan : null, {
+        actorId: currentUser.id,
+        actorName: `Admin ${userProfile?.nama || "Unknown"}`,
+        source: "edit item MR",
+        writeOrders: false,
       });
 
       toast.success("Perubahan berhasil disimpan!", { id: toastId });

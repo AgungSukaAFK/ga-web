@@ -43,6 +43,10 @@ import {
   fetchPurchaseOrderById,
   updatePurchaseOrder,
 } from "@/services/purchaseOrderService";
+import {
+  applyMrSyncPlan,
+  planMrSyncForPoEdit,
+} from "@/services/mrPoSyncService";
 import { formatDateWithTime, formatCurrency } from "@/lib/utils";
 import { withAssetMarker } from "@/lib/poAssetMarker";
 import { lineTotal, moneyEquals, roundMoney, sumMoney } from "@/lib/money";
@@ -972,7 +976,45 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
         });
       }
 
+      // Item MR ikut PO: barang dihapus/qty dikurangi -> item MR dilepas
+      // (parsial / balik Menunggu PO), barang ditambah -> ditautkan. Divalidasi
+      // dulu sebelum PO disimpan (qty diterima, kelebihan qty MR, dsb) - lihat
+      // services/mrPoSyncService.ts.
+      const mrSyncPlan = currentUser
+        ? await planMrSyncForPoEdit(
+            poId,
+            poForm.items,
+            (payload.status as string) ?? poForm.status,
+            currentUser.id,
+          )
+        : null;
+      if (mrSyncPlan?.blockers.length) {
+        toast.error("PO tidak bisa disimpan", {
+          id: toastId,
+          description: mrSyncPlan.blockers.join(" "),
+        });
+        return;
+      }
+
       await updatePurchaseOrder(poId, payload);
+
+      if (mrSyncPlan && currentUser) {
+        try {
+          await applyMrSyncPlan(mrSyncPlan, {
+            actorId: currentUser.id,
+            actorName: `${isAdmin ? "Admin " : ""}${userProfile?.nama || currentUser.email || "Unknown"}`,
+            source: `edit PO ${poForm.kode_po}`,
+            writeOrders: true,
+          });
+        } catch (syncErr: any) {
+          toast.warning("PO tersimpan, tapi item MR gagal disinkronkan", {
+            description: syncErr.message,
+          });
+        }
+        if (mrSyncPlan.warnings.length) {
+          toast.warning(mrSyncPlan.warnings.join(" "));
+        }
+      }
 
       if (approvalPlan && currentUser) {
         await applyAdminPoApprovalEffects(approvalPlan, {
