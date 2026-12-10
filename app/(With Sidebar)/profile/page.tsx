@@ -633,7 +633,23 @@ export default function Dashboard() {
             <KeyRound className="h-4 w-4" />
             <Label className="text-base font-bold">Ubah Password</Label>
           </div>
-          <div className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleChangePassword();
+            }}
+          >
+            {/* Kolom username tersembunyi: target autofill password manager,
+                supaya email tidak diisikan ke input lain (mis. cari menu). */}
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              value={user?.email ?? ""}
+              readOnly
+              hidden
+            />
             <div>
               <Label className="mb-2 block font-medium">
                 Password Saat Ini
@@ -641,6 +657,7 @@ export default function Dashboard() {
               <div className="relative">
                 <Input
                   type={showCurrentPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   disabled={isChangingPassword}
@@ -665,6 +682,7 @@ export default function Dashboard() {
               <div className="relative">
                 <Input
                   type={showNewPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   disabled={isChangingPassword}
@@ -691,6 +709,7 @@ export default function Dashboard() {
               <div className="relative">
                 <Input
                   type={showNewPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   disabled={isChangingPassword}
@@ -699,10 +718,7 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="flex justify-end">
-              <Button
-                onClick={handleChangePassword}
-                disabled={isChangingPassword}
-              >
+              <Button type="submit" disabled={isChangingPassword}>
                 {isChangingPassword ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -713,7 +729,7 @@ export default function Dashboard() {
                 )}
               </Button>
             </div>
-          </div>
+          </form>
         </Content>
         <Content size="lg">
           {/* --- REVISI: Tambahkan AccentThemeSwitcher --- */}

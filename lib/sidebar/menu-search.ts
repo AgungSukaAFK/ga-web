@@ -213,7 +213,10 @@ export function useSidebarSearch() {
 
   useEffect(() => {
     try {
-      setQueryState(localStorage.getItem(STORAGE_KEY) ?? "");
+      const saved = localStorage.getItem(STORAGE_KEY) ?? "";
+      // Bersihkan sisa email yang dulu ter-autofill browser & ikut tersimpan.
+      if (saved.includes("@")) localStorage.removeItem(STORAGE_KEY);
+      else setQueryState(saved);
     } catch {
       // abaikan (localStorage diblokir)
     }

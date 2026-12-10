@@ -31,12 +31,26 @@ export function SidebarSearch({
 
   return (
     <SidebarGroup className="py-0">
-      <div className="relative group-data-[collapsible=icon]:hidden">
+      {/* <form> sendiri + type="search": supaya password manager browser tidak
+          mengira kotak ini kolom email/username dari form password di halaman. */}
+      <form
+        role="search"
+        autoComplete="off"
+        onSubmit={(e) => e.preventDefault()}
+        className="relative group-data-[collapsible=icon]:hidden"
+      >
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <SidebarInput
           ref={inputRef}
+          type="search"
+          name="sidebar-menu-search"
+          autoComplete="off"
           value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
+          onChange={(e) => {
+            // Perubahan saat input tidak fokus = autofill browser, bukan user.
+            if (document.activeElement !== e.currentTarget) return;
+            onQueryChange(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -48,7 +62,7 @@ export function SidebarSearch({
           }}
           placeholder="Cari menu..."
           aria-label="Cari menu"
-          className="pl-8 pr-8"
+          className="pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
           <button
@@ -64,7 +78,7 @@ export function SidebarSearch({
             <X className="h-3.5 w-3.5" />
           </button>
         )}
-      </div>
+      </form>
 
       <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
         <SidebarMenuItem>
