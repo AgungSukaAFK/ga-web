@@ -1001,7 +1001,7 @@ export const STATUS_GROUPS: {
       { status: "Full Received", domain: "doc", main: true, desc: "Semua barang sudah dikonfirmasi diterima user. Siklus MR selesai." },
       { status: "On Hold", domain: "doc", desc: "Ditahan GA (mis. menunggu info tambahan). Requester bisa memperbaiki lalu submit ulang." },
       { status: "Rejected", domain: "doc", desc: "Ditolak GA saat validasi atau oleh salah satu approver." },
-      { status: "Cancelled", domain: "doc", desc: "Dibatalkan admin lewat Aksi Admin di MR Management. Semua barang & PO aktifnya ikut dibatalkan dan budget Cost Center dikembalikan. Admin bisa membuka kembali MR ini." },
+      { status: "Cancelled", domain: "doc", desc: "Dibatalkan admin lewat Aksi Admin di detail MR atau MR Management. Semua barang & PO aktifnya ikut dibatalkan dan budget Cost Center dikembalikan. Admin bisa membuka kembali MR ini." },
     ],
   },
   {

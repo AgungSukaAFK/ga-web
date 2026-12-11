@@ -163,8 +163,10 @@ import {
   PO_REF_STATUS_COLORS,
   PO_REF_STATUS_COLOR_DEFAULT,
   DOC_STATUS_CANCELLED,
+  INACTIVE_DOC_STATUSES,
   getDeliveryTypeLabel,
 } from "@/type/enum";
+import { AdminDocumentActionsMenu } from "@/components/admin-document-actions/AdminDocumentActionsMenu";
 import { CancelledDocumentNotice } from "@/components/admin-document-actions/CancelledDocumentNotice";
 import { ItemLevelBadge } from "@/components/item-level-badge";
 import { AssetGoodsBadge } from "@/components/asset-goods-badge";
@@ -373,6 +375,16 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     }
   };
 
+  // Aksi Admin bisa mengubah MR sekaligus PO-PO-nya (mis. Batalkan MR) - muat
+  // ulang semuanya, bukan cuma data MR.
+  const handleAdminActionDone = async () => {
+    await fetchMrData();
+    fetchPoQtyBreakdownForMr(mrId).then(setPoBreakdown);
+    fetchPosForMr(mrId).then(setPosForMr);
+    fetchTrackingPosForMr(mrId).then(setReceiptPos).catch(console.error);
+    fetchActivityLogs("material_request", String(mrId)).then(setTrackingLogs);
+  };
+
   useEffect(() => {
     const initializePage = async () => {
       setLoading(true);
@@ -446,8 +458,10 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     ["Pending Approval", "Pending Validation", "On Process"].includes(mr.status);
   const isApprovalTurn = isApprovalOpen && isMyTurnForApproval && !isEditing;
 
+  // Admin pakai form MR Management (kontrol status, approval, konversi barang),
+  // bukan mode edit di halaman ini.
+  const isAdmin = userProfile?.role === "admin";
   const canEdit =
-    userProfile?.role === "admin" ||
     userProfile?.role === "approver" ||
     (userProfile?.role === "requester" && mr?.status === "Pending Validation");
 
@@ -1779,6 +1793,34 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
                   <Edit className="mr-2 h-4 w-4" /> Edit Rincian
                 </Button>
               )}
+              {isAdmin && !isEditing && (
+                <>
+                  {mr.status !== "Full Received" &&
+                    !INACTIVE_DOC_STATUSES.includes(mr.status) && (
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={`/mr-management/edit/${mr.id}`}>
+                          <Edit className="mr-2 h-4 w-4" /> Edit MR
+                        </Link>
+                      </Button>
+                    )}
+                  <AdminDocumentActionsMenu
+                    docType="mr"
+                    docId={Number(mr.id)}
+                    status={mr.status}
+                    actor={
+                      currentUser
+                        ? {
+                            id: currentUser.id,
+                            name:
+                              userProfile?.nama || currentUser.email || "Admin",
+                          }
+                        : null
+                    }
+                    disabled={actionLoading}
+                    onDone={handleAdminActionDone}
+                  />
+                </>
+              )}
               {isOwner && !isEditing && mr.status === "On Hold" && (
                 <Button size="sm" onClick={() => setIsEditing(true)}>
                   <Edit className="mr-2 h-4 w-4" /> Perbaiki & Submit Ulang
@@ -3032,7 +3074,8 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
                   Barang ini tidak punya Part Number, sehingga info Breakdown PO
                   &amp; Link PO Manual di bawah tidak bisa ditampilkan. Kalau
                   ini seharusnya barang dari Master Data, perbaiki Part
-                  Number-nya lewat &quot;Edit Rincian&quot; di halaman ini.
+                  Number-nya lewat &quot;{isAdmin ? "Edit MR" : "Edit Rincian"}&quot; di
+                  halaman ini.
                 </p>
               </div>
             )}
