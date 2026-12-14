@@ -931,6 +931,11 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
     delete (payload as any).created_at;
     delete (payload as any).updated_at;
     delete (payload as any).id;
+    // Pembuat PO tidak diedit di form ini - hanya lewat Aksi Admin "Ganti
+    // Pembuat PO" (RPC admin_change_po_creator). Jangan kirim nilai lama form:
+    // ditolak trigger guard_po_creator_change kalau pembuatnya sudah diganti
+    // selagi form terbuka.
+    delete (payload as any).user_id;
     // Kolom workflow (pembayaran & penerimaan) tidak diedit di form ini -
     // jangan ditimpa nilai lama form kalau approver/GA memprosesnya selagi
     // form terbuka. Approvals & status: mode admin lewat

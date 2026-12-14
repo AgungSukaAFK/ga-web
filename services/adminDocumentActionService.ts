@@ -44,6 +44,12 @@
 //  - Batalkan Penerimaan (PO yang barangnya belum dikirim ke requester) =
 //    checklist penerimaan dihapus, step Receiver dst. balik pending, item MR
 //    balik ke status sebelum diterima.
+//  - Ganti Pembuat PO = user_id PO dipindah ke akun lain yang berhak membuat
+//    PO (approver Purchasing / admin, aktif) dan SATU company dengan PO -
+//    company_code PO tidak berubah. Lewat RPC admin_change_po_creator
+//    (supabase/migrations/0029_admin_change_po_creator.sql) yang mengecek
+//    ulang syaratnya & mencatat log; user_id PO tidak bisa diubah lewat
+//    jalur lain (trigger guard).
 
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -116,7 +122,8 @@ export type AdminDocumentAction =
   | "force_mr_approval"
   | "force_po_approval"
   | "unpay_po"
-  | "unreceive_po";
+  | "unreceive_po"
+  | "change_po_creator";
 
 /** Tutup Sisa PO: sisa barang di MR dipesan ulang atau ikut ditutup. */
 export type CloseRemainderMrMode = PoClosedRemainder["mr_mode"];
@@ -125,6 +132,15 @@ export interface AdminActionOptions {
   mrMode?: CloseRemainderMrMode;
   /** Reset / Approve: step tujuan (index approvals). */
   stepIndex?: number;
+  /** Ganti Pembuat PO: id akun pembuat baru. */
+  newCreatorId?: string;
+}
+
+export interface AdminActionUserOption {
+  id: string;
+  nama: string;
+  /** Keterangan singkat (role / departemen) untuk pilihan. */
+  hint: string;
 }
 
 export interface AdminActionStepOption {
@@ -157,6 +173,10 @@ export interface AdminActionPreview {
   /** Reset / Approve: pilihan step tujuan + yang sedang dipakai preview. */
   steps?: AdminActionStepOption[];
   stepIndex?: number;
+  /** Ganti Pembuat PO: pembuat sekarang + akun yang boleh dipilih. */
+  currentCreator?: { id: string; nama: string };
+  creatorOptions?: AdminActionUserOption[];
+  newCreatorId?: string;
   /** Hasil hitungan yang dikirim ke RPC - jangan diubah di UI. */
   commit: CommitPlan;
 }
@@ -196,6 +216,17 @@ interface CommitPlan {
   }[];
   /** Reset / Approve: disimpan lewat jalur form approval admin, bukan RPC. */
   approval?: ApprovalShortcutCommit;
+  /** Ganti Pembuat PO: lewat RPC admin_change_po_creator. */
+  creator?: CreatorChangeCommit;
+}
+
+interface CreatorChangeCommit {
+  poId: number;
+  kodePo: string;
+  expectedUserId: string;
+  oldName: string;
+  newUserId: string;
+  newName: string;
 }
 
 type ApprovalShortcutCommit = { id: number; kode: string; creatorId: string } & (
@@ -1446,6 +1477,97 @@ export const previewUnreceivePo = async (poId: number): Promise<AdminActionPrevi
   return preview;
 };
 
+// ==========================================
+// GANTI PEMBUAT PO
+// ==========================================
+
+// Syarat akun pembuat PO - sama dengan tombol "Buat PO" (purchase-order/page.tsx)
+// & dicek ulang di RPC admin_change_po_creator.
+const PO_CREATOR_FILTER = "role.eq.admin,and(role.eq.approver,department.eq.Purchasing)";
+
+const profileName = (p: { nama?: string | null; email?: string | null } | null | undefined) =>
+  p?.nama?.trim() || p?.email || "Tanpa nama";
+
+export const previewChangePoCreator = async (
+  poId: number,
+  newCreatorId?: string,
+): Promise<AdminActionPreview> => {
+  const po = await fetchPo(poId);
+  const preview = emptyPreview("change_po_creator", po.kode_po);
+
+  const [{ data: current }, { data: candidates, error }] = await Promise.all([
+    supabase.from("profiles").select("id, nama, email").eq("id", po.user_id).maybeSingle(),
+    supabase
+      .from("profiles")
+      .select("id, nama, email, role, department")
+      .eq("is_active", true)
+      .eq("company", po.company_code)
+      .or(PO_CREATOR_FILTER)
+      .neq("id", po.user_id)
+      .order("nama", { ascending: true }),
+  ]);
+  if (error) throw new Error("Gagal mengambil daftar akun pembuat PO.");
+
+  const currentName = profileName(current);
+  preview.currentCreator = { id: po.user_id, nama: currentName };
+  preview.creatorOptions = (candidates ?? []).map((u) => ({
+    id: u.id,
+    nama: profileName(u),
+    hint: u.role === "admin" ? "Admin" : `Approver ${u.department ?? ""}`.trim(),
+  }));
+
+  if (!preview.creatorOptions.length) {
+    preview.blockers.push(
+      `Tidak ada akun lain yang bisa jadi pembuat PO ini - harus aktif, company ${po.company_code}, dan approver Purchasing / admin.`,
+    );
+    return preview;
+  }
+  if (!newCreatorId) return preview;
+
+  const next = preview.creatorOptions.find((u) => u.id === newCreatorId);
+  if (!next) {
+    preview.blockers.push(
+      `Akun yang dipilih tidak memenuhi syarat (aktif, company ${po.company_code}, approver Purchasing / admin).`,
+    );
+    return preview;
+  }
+  preview.newCreatorId = next.id;
+
+  preview.effects.push(`Pembuat PO ${currentName} -> ${next.nama}.`);
+  preview.effects.push(
+    `Notifikasi alur PO berikutnya untuk pembuat (ditolak GA, approval, pembayaran, aksi admin) dikirim ke ${next.nama}.`,
+  );
+  preview.effects.push(`Kolom & filter "Pembuat PO" di daftar PO menampilkan ${next.nama}.`);
+  preview.effects.push(
+    `Company PO tetap ${po.company_code}. Riwayat aktivitas & notifikasi lama tidak berubah.`,
+  );
+  const approverSteps = (po.approvals ?? [])
+    .map((a, i) => (a.userid === next.id ? i + 1 : null))
+    .filter((i): i is number => i !== null);
+  if (approverSteps.length) {
+    preview.warnings.push(
+      `${next.nama} juga approver di jalur PO ini (step ${approverSteps.join(", ")}) - pastikan tidak menyalahi aturan approval.`,
+    );
+  }
+  if (po.status === DOC_STATUS_CANCELLED) {
+    preview.warnings.push("PO ini berstatus dibatalkan - hanya pencatatan pembuatnya yang berubah.");
+  }
+
+  preview.commit = {
+    mr: null,
+    pos: [],
+    creator: {
+      poId: po.id,
+      kodePo: po.kode_po,
+      expectedUserId: po.user_id,
+      oldName: currentName,
+      newUserId: next.id,
+      newName: next.nama,
+    },
+  };
+  return preview;
+};
+
 export const previewAdminDocumentAction = (
   action: AdminDocumentAction,
   id: number,
@@ -1477,6 +1599,8 @@ export const previewAdminDocumentAction = (
       return previewReopenMr(id);
     case "reopen_po":
       return previewReopenPo(id);
+    case "change_po_creator":
+      return previewChangePoCreator(id, options.newCreatorId);
   }
 };
 
@@ -1508,6 +1632,7 @@ const ACTION_LABEL: Record<AdminDocumentAction, string> = {
   force_po_approval: "meng-approve (override) PO",
   unpay_po: "membatalkan status bayar PO",
   unreceive_po: "membatalkan penerimaan barang PO",
+  change_po_creator: "mengganti pembuat PO",
 };
 
 // Aksi yang menghentikan (sebagian) dokumen - catatan refund PO yang sudah
@@ -1531,6 +1656,12 @@ export const runAdminDocumentAction = async (
   if (preview.blockers.length) throw new Error(preview.blockers[0]);
   const reason = input.reason.trim();
   if (!reason) throw new Error("Alasan wajib diisi.");
+
+  if (preview.action === "change_po_creator") {
+    if (!preview.commit.creator) throw new Error("Pilih akun pembuat PO yang baru.");
+    await runChangePoCreator(preview.commit.creator, reason, actor);
+    return;
+  }
 
   if (preview.commit.approval) {
     await runApprovalShortcut(preview, preview.commit.approval, reason, actor);
@@ -1663,6 +1794,51 @@ const runApprovalShortcut = async (
     `Admin ${actor.name} ${ACTION_LABEL[preview.action]} ${preview.kode}. Alasan: ${reason}`,
     { reason, effects: preview.effects, old_status: plan.previousStatus, new_status: plan.status },
   );
+};
+
+// Ganti + log dalam satu transaksi di RPC; notifikasi ke pembuat lama & baru.
+const runChangePoCreator = async (
+  commit: CreatorChangeCommit,
+  reason: string,
+  actor: { id: string; name: string },
+) => {
+  const { error } = await supabase.rpc("admin_change_po_creator", {
+    p_po_id: commit.poId,
+    p_expected_user_id: commit.expectedUserId,
+    p_new_user_id: commit.newUserId,
+    p_reason: reason,
+  });
+  if (error) {
+    if (error.message.includes("DOC_CHANGED")) {
+      throw new Error(
+        "Pembuat PO ini sudah berubah sejak dialog dibuka. Tutup dialog lalu coba lagi.",
+      );
+    }
+    throw new Error(error.message);
+  }
+
+  const notify = (userId: string, message: string) =>
+    userId && userId !== actor.id
+      ? sendNotifications([userId], {
+          actorId: actor.id,
+          type: "po_creator_changed",
+          title: "Pembuat Purchase Order Diganti",
+          message,
+          link: `/purchase-order/${commit.poId}`,
+          resourceId: String(commit.poId),
+          resourceType: "purchase_order",
+        })
+      : Promise.resolve();
+  await Promise.all([
+    notify(
+      commit.expectedUserId,
+      `Pembuat Purchase Order ${commit.kodePo} dipindahkan dari Anda ke ${commit.newName} oleh admin ${actor.name}. Alasan: ${reason}.`,
+    ),
+    notify(
+      commit.newUserId,
+      `Anda sekarang tercatat sebagai pembuat Purchase Order ${commit.kodePo} (sebelumnya ${commit.oldName}), diganti oleh admin ${actor.name}. Alasan: ${reason}.`,
+    ),
+  ]).catch((err) => console.error("[AdminDocumentAction] notifikasi gagal:", err));
 };
 
 const logAction = async (

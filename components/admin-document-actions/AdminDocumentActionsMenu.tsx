@@ -1,14 +1,15 @@
 // components/admin-document-actions/AdminDocumentActionsMenu.tsx
 //
 // Tombol "Aksi Admin" di halaman edit MR Management & PO Management - pilih
-// aksi (Batalkan / Tutup Sisa / Buka Kembali / shortcut approval & koreksi),
+// aksi (Batalkan / Tutup Sisa / Buka Kembali / shortcut approval & koreksi /
+// Ganti Pembuat PO),
 // lihat preview efek lanjutannya, isi alasan
 // (+ catatan refund utk PO yang sudah dibayar), lalu jalankan. Logika &
 // aturannya di services/adminDocumentActionService.ts.
 
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -21,6 +22,7 @@ import {
   Undo2,
   RotateCcw,
   ShieldAlert,
+  UserCog,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -50,6 +52,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  SearchableSelect,
+  SearchableSelectContent,
+  SearchableSelectItem,
+  SearchableSelectTrigger,
+  SearchableSelectValue,
+} from "@/components/ui/searchable-select";
 import { formatCurrency } from "@/lib/utils";
 import {
   DOC_STATUS_CANCELLED,
@@ -58,6 +67,7 @@ import {
 import {
   AdminActionPreview,
   AdminActionStepOption,
+  AdminActionUserOption,
   AdminDocumentAction,
   CloseRemainderMrMode,
   previewAdminDocumentAction,
@@ -211,6 +221,12 @@ const DIALOG_COPY: Record<
       "Untuk penerimaan yang salah dicatat: checklist Terima Barang dihapus, step Receiver dst. balik pending, item MR balik ke status sebelum diterima. Isi ulang checklist-nya sesudah ini.",
     confirm: "Batalkan Penerimaan",
   },
+  change_po_creator: {
+    title: "Ganti Pembuat PO",
+    description:
+      "PO dipindahkan ke akun pembuat lain - mis. pembuat salah akun / pindah tugas. Pilihan hanya akun aktif satu company dengan PO yang berhak membuat PO (approver Purchasing / admin).",
+    confirm: "Ganti Pembuat",
+  },
 };
 
 export function AdminDocumentActionsMenu({
@@ -253,25 +269,36 @@ export function AdminDocumentActionsMenu({
   // preview dihitung ulang.
   const [steps, setSteps] = useState<AdminActionStepOption[]>([]);
   const [stepIndex, setStepIndex] = useState<number | undefined>(undefined);
+  // Ganti Pembuat PO - sama seperti step, disimpan terpisah dari preview.
+  const [creatorOptions, setCreatorOptions] = useState<AdminActionUserOption[]>([]);
+  const [newCreatorId, setNewCreatorId] = useState<string | undefined>(undefined);
   const [running, setRunning] = useState(false);
+  // Preview yang dimuat paling akhir - hasil preview lama (pilihan sudah
+  // diganti / dialog ditutup) dibuang supaya tidak menimpa yang terbaru.
+  const previewSeq = useRef(0);
 
   const loadPreview = async (
     next: AdminDocumentAction,
-    opts: { mrMode: CloseRemainderMrMode; stepIndex?: number },
+    opts: { mrMode: CloseRemainderMrMode; stepIndex?: number; newCreatorId?: string },
   ) => {
     if (!actor) return;
+    const seq = ++previewSeq.current;
     setPreview(null);
     setLoadingPreview(true);
     try {
       const result = await previewAdminDocumentAction(next, docId, actor, opts);
+      if (seq !== previewSeq.current) return;
       setPreview(result);
       setSteps(result.steps ?? []);
       setStepIndex(result.stepIndex);
+      setCreatorOptions(result.creatorOptions ?? []);
+      setNewCreatorId(result.newCreatorId);
     } catch (err: any) {
+      if (seq !== previewSeq.current) return;
       toast.error("Gagal memuat preview aksi", { description: err.message });
       setAction(null);
     } finally {
-      setLoadingPreview(false);
+      if (seq === previewSeq.current) setLoadingPreview(false);
     }
   };
 
@@ -282,6 +309,8 @@ export function AdminDocumentActionsMenu({
     setMrMode("reorder");
     setSteps([]);
     setStepIndex(undefined);
+    setCreatorOptions([]);
+    setNewCreatorId(undefined);
     loadPreview(next, { mrMode: "reorder" });
   };
 
@@ -297,10 +326,18 @@ export function AdminDocumentActionsMenu({
     loadPreview(action, { mrMode, stepIndex: index });
   };
 
+  const changeCreator = (id: string) => {
+    if (!action || id === newCreatorId) return;
+    setNewCreatorId(id);
+    loadPreview(action, { mrMode, newCreatorId: id });
+  };
+
   const close = () => {
     if (running) return;
+    previewSeq.current++;
     setAction(null);
     setPreview(null);
+    setLoadingPreview(false);
   };
 
   const isStopAction = !!action && STOP_ACTIONS.includes(action);
@@ -310,7 +347,8 @@ export function AdminDocumentActionsMenu({
     !!actor &&
     preview.blockers.length === 0 &&
     reason.trim().length > 0 &&
-    paidPos.every((p) => refundNotes[p.id]?.trim());
+    paidPos.every((p) => refundNotes[p.id]?.trim()) &&
+    (action !== "change_po_creator" || !!preview.commit.creator);
 
   const handleRun = async () => {
     if (!preview || !actor || !action) return;
@@ -348,6 +386,15 @@ export function AdminDocumentActionsMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Aksi Dokumen {label}</DropdownMenuLabel>
+          {docType === "po" && (
+            <>
+              <DropdownMenuItem onSelect={() => openAction("change_po_creator")}>
+                <UserCog className="mr-2 h-4 w-4" />
+                Ganti Pembuat PO...
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {isCancelled ? (
             <DropdownMenuItem onSelect={() => openAction(reopen)}>
               <RotateCcw className="mr-2 h-4 w-4" />
@@ -434,6 +481,37 @@ export function AdminDocumentActionsMenu({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+
+          {action === "change_po_creator" && preview?.currentCreator && (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Pembuat sekarang: </span>
+              <span className="font-medium">{preview.currentCreator.nama}</span>
+            </p>
+          )}
+          {action === "change_po_creator" && creatorOptions.length > 0 && (
+            <div className="space-y-2">
+              <Label>
+                Pembuat baru <span className="text-destructive">*</span>
+              </Label>
+              <SearchableSelect
+                value={newCreatorId}
+                onValueChange={changeCreator}
+                disabled={running || loadingPreview}
+              >
+                <SearchableSelectTrigger className="w-full">
+                  <SearchableSelectValue placeholder="Pilih akun pembuat PO" />
+                </SearchableSelectTrigger>
+                <SearchableSelectContent searchPlaceholder="Cari nama...">
+                  {creatorOptions.map((u) => (
+                    <SearchableSelectItem key={u.id} value={u.id} textValue={u.nama}>
+                      {u.nama}
+                      <span className="ml-1 text-xs text-muted-foreground">({u.hint})</span>
+                    </SearchableSelectItem>
+                  ))}
+                </SearchableSelectContent>
+              </SearchableSelect>
             </div>
           )}
 
@@ -566,6 +644,8 @@ export function AdminDocumentActionsMenu({
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : isStopAction ? (
                   <Ban className="mr-2 h-4 w-4" />
+                ) : action === "change_po_creator" ? (
+                  <UserCog className="mr-2 h-4 w-4" />
                 ) : (
                   <RotateCcw className="mr-2 h-4 w-4" />
                 )}

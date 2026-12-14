@@ -48,6 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
   UPDATE_PAYMENT_DP_BP: "Pembayaran Diubah",
   UPDATE_ITEM_STATUS: "Status Item Diubah",
   ADMIN_OVERRIDE_APPROVAL: "Approval Diubah Admin",
+  ADMIN_CHANGE_PO_CREATOR: "Pembuat PO Diganti",
 };
 
 const actionLabel = (log: { action_type: string; metadata?: any }) => {

@@ -41,6 +41,7 @@ export type NotificationEventType =
   | "po_remainder_closed"
   | "po_payment_reverted"
   | "po_receipt_reverted"
+  | "po_creator_changed"
   | "pc_submitted"
   | "pc_routed"
   | "pc_approved_step"

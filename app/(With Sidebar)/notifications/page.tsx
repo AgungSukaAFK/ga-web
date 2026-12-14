@@ -133,6 +133,7 @@ const CATEGORIES: Record<
       "po_remainder_closed",
       "po_payment_reverted",
       "po_receipt_reverted",
+      "po_creator_changed",
     ],
     icon: Info,
     badge: "bg-slate-500",
