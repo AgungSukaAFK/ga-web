@@ -14,7 +14,8 @@
 --     pembuat lama belum berubah sejak dialog dibuka (DOC_CHANGED), pembuat
 --     baru aktif, satu company dengan PO, dan berhak membuat PO (approver
 --     departemen Purchasing atau admin - sama dengan syarat tombol Buat PO).
---     Ganti + catat activity_logs dalam SATU transaksi.
+--     Ganti + catat activity_logs (riwayat PO, dan riwayat MR terkait kalau
+--     PO-nya dari MR) dalam SATU transaksi.
 --  2. Trigger guard_po_creator_change - user_id PO hanya boleh berubah lewat
 --     RPC di atas (atau service role / SQL Editor). Menutup jalur update
 --     langsung dari client (RLS purchase_orders terbuka untuk authenticated)
@@ -126,6 +127,33 @@ begin
       ))
     )
   );
+
+  -- Riwayat MR terkait juga mencatatnya (pola sama dengan log edit PO).
+  if v_po.mr_id is not null then
+    insert into public.activity_logs
+      (user_id, action_type, resource_type, resource_id, description, metadata)
+    values (
+      v_actor,
+      'ADMIN_CHANGE_PO_CREATOR',
+      'material_request',
+      v_po.mr_id::text,
+      format('Admin %s mengganti pembuat PO %s yang terkait MR ini dari %s menjadi %s. Alasan: %s',
+        v_actor_name, v_po.kode_po, v_old_name,
+        coalesce(nullif(btrim(v_new.nama), ''), v_new.email), v_reason),
+      jsonb_build_object(
+        'reason', v_reason,
+        'po_id', v_po.id,
+        'kode_po', v_po.kode_po,
+        'old_user_id', v_po.user_id,
+        'new_user_id', p_new_user_id,
+        'changes', jsonb_build_array(jsonb_build_object(
+          'label', 'Pembuat PO ' || v_po.kode_po,
+          'from', v_old_name,
+          'to', coalesce(nullif(btrim(v_new.nama), ''), v_new.email)
+        ))
+      )
+    );
+  end if;
 end;
 $$;
 

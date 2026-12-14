@@ -45,7 +45,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { createClient } from "@/lib/supabase/client";
 import { formatAdminName } from "@/lib/approvalOverride";
-import { Loader2, Edit, CreditCard, Eye } from "lucide-react";
+import { Loader2, Edit, Eye, PanelRightOpen } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Fragment,
@@ -59,15 +59,19 @@ import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { exportStyledExcel, fetchAllRows } from "@/lib/excel-export";
 import { PurchaseOrderListItem, Profile, Approval } from "@/type";
-import { formatCurrency, formatDateFriendly } from "@/lib/utils";
+import { formatCurrency, formatDateFriendly, getCurrentApprover } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
   LIMIT_OPTIONS,
   STATUS_OPTIONS,
   isPoPaid,
-  isDpBpPaymentTerm,
   getLastApprovedApprover,
 } from "@/type/enum";
+import {
+  PoPaymentBadge,
+  PoQuickViewDialog,
+  PoStatusBadge,
+} from "./PoQuickViewDialog";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import {
   ActiveFilter,
@@ -121,6 +125,11 @@ export function PoManagementClientContent() {
   const [totalItems, setTotalItems] = useState<number>(0);
   const [isPending, startTransition] = useTransition();
   const [adminProfile, setAdminProfile] = useState<Profile | null>(null);
+  // Quick View (klik baris) - lihat PoQuickViewDialog.tsx.
+  const [quickViewPoId, setQuickViewPoId] = useState<number | null>(null);
+  const [isQuickViewOpen, setIsQuickViewOpen] = useState(false);
+  // Dinaikkan setelah Aksi Admin dari Quick View - muat ulang tabel.
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // --- AMBIL PARAMS DARI URL ---
   const currentPage = Number(searchParams.get("page") || "1");
@@ -317,6 +326,7 @@ export function PoManagementClientContent() {
     sortFilter,
     poFilters,
     router,
+    refreshKey,
   ]);
 
   // --- EXCEL EXPORT ---
@@ -506,6 +516,11 @@ export function PoManagementClientContent() {
       },
     });
 
+  const openQuickView = (poId: number) => {
+    setQuickViewPoId(poId);
+    setIsQuickViewOpen(true);
+  };
+
   const renderPoCell = (po: PurchaseOrderListItem, column: PoManagementColumnId) => {
     switch (column) {
       case "kode_po":
@@ -524,30 +539,26 @@ export function PoManagementClientContent() {
             <Badge variant="outline">{po.company_code || "N/A"}</Badge>
           </TableCell>
         );
-      case "status":
+      case "status": {
+        const approver =
+          po.status === "Pending Approval" ? getCurrentApprover(po.approvals) : null;
         return (
           <TableCell>
-            <Badge variant="secondary">{po.status}</Badge>
+            <div className="flex flex-col items-start gap-1">
+              <PoStatusBadge status={po.status} />
+              {approver && (
+                <span className="text-[11px] text-muted-foreground">
+                  {approver.nama}
+                </span>
+              )}
+            </div>
           </TableCell>
         );
+      }
       case "payment":
         return (
           <TableCell>
-            {isPoPaid(po.approvals) ? (
-              <Badge className="flex w-fit items-center gap-1 bg-green-100 text-green-800 border border-green-300 dark:bg-green-900/50 dark:text-green-300 dark:border-green-700">
-                <CreditCard className="h-3 w-3" /> Paid
-              </Badge>
-            ) : isDpBpPaymentTerm(po.payment_term) &&
-              (po.dp_paid || po.bp_paid) ? (
-              <Badge className="flex w-fit items-center gap-1 bg-orange-100 text-orange-800 border border-orange-300 dark:bg-orange-900/50 dark:text-orange-300 dark:border-orange-700">
-                <CreditCard className="h-3 w-3" />{" "}
-                {po.dp_paid ? "DP Lunas" : "BP Lunas"}
-              </Badge>
-            ) : (
-              <Badge variant="secondary" className="w-fit">
-                Unpaid
-              </Badge>
-            )}
+            <PoPaymentBadge po={po} />
           </TableCell>
         );
       case "total_price":
@@ -797,15 +808,25 @@ export function PoManagementClientContent() {
             </TableRow>
           ) : poList.length > 0 ? (
             poList.map((po, index) => (
-              <TableRow key={po.id}>
+              <TableRow
+                key={po.id}
+                className="hover:bg-muted/50 transition-colors cursor-pointer"
+                onClick={() => openQuickView(po.id)}
+              >
                 <TableCell className="font-medium">
                   {(currentPage - 1) * limit + index + 1}
                 </TableCell>
                 {columnOrder.orderedColumns.map(({ id }) => (
                   <Fragment key={id}>{renderPoCell(po, id)}</Fragment>
                 ))}
-                <TableCell className="text-right">
+                <TableCell
+                  className="text-right"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <RowActionsMenu>
+                    <DropdownMenuItem onSelect={() => openQuickView(po.id)}>
+                      <PanelRightOpen className="mr-2 h-4 w-4" /> Ringkasan
+                    </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                       <Link
                         href={`/purchase-order/${po.id}`}
@@ -845,6 +866,18 @@ export function PoManagementClientContent() {
         onPageChange={handlePageChange}
         onLimitChange={(value) => handleFilterChange({ limit: value })}
         className="mt-6"
+      />
+
+      <PoQuickViewDialog
+        poId={quickViewPoId}
+        open={isQuickViewOpen}
+        onOpenChange={setIsQuickViewOpen}
+        actor={
+          adminProfile
+            ? { id: adminProfile.id, name: adminProfile.nama || adminProfile.email || "Admin" }
+            : null
+        }
+        onChanged={() => setRefreshKey((k) => k + 1)}
       />
     </Content>
   );
