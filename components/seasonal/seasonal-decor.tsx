@@ -8,14 +8,20 @@
 // Topi santa di logo -> SeasonalHat, pohon + ucapan di dashboard ->
 // SeasonalDashboardSection.
 
-import { useEffect } from "react";
+import { useEffect, type ComponentType } from "react";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import { useSeasonal } from "@/lib/seasonal";
 
-const SeasonalEffects = dynamic(() => import("./seasonal-effects"), {
-  ssr: false,
-});
+// catch: dekorasi gagal diunduh (mis. tab lama setelah deploy) tidak boleh
+// membuat seluruh halaman crash.
+const SeasonalEffects = dynamic(
+  () =>
+    import("./seasonal-effects").catch(() => ({
+      default: (() => null) as ComponentType<{ season: "natal" }>,
+    })),
+  { ssr: false },
+);
 
 export function SeasonalDecor() {
   const { season, ready, enabled, init } = useSeasonal();

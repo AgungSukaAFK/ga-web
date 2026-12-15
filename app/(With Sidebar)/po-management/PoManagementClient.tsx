@@ -47,6 +47,7 @@ import { createClient } from "@/lib/supabase/client";
 import { formatAdminName } from "@/lib/approvalOverride";
 import { Loader2, Edit, Eye, PanelRightOpen } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import {
   Fragment,
   useCallback,
@@ -175,7 +176,7 @@ export function PoManagementClientContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
   const [startDateInput, setStartDateInput] = useState(startDate);
@@ -212,7 +213,7 @@ export function PoManagementClientContent() {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(page));
     startTransition(() => {
-      router.push(`${pathname}?${params.toString()}`);
+      pushQueryUrl(`${pathname}?${params.toString()}`);
     });
   };
 
@@ -220,7 +221,7 @@ export function PoManagementClientContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -444,7 +445,7 @@ export function PoManagementClientContent() {
     setMinPriceInput("");
     setMaxPriceInput("");
     startTransition(() => {
-      router.push(pathname);
+      pushQueryUrl(pathname);
     });
   };
 

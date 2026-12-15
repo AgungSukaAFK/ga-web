@@ -40,6 +40,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isGADepartment } from "@/lib/constants/departments";
 import { Loader2, Plus, Edit, Trash2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { Barang, GaStock, Profile } from "@/type";
@@ -312,7 +313,7 @@ export function GaStockClientContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -343,7 +344,7 @@ export function GaStockClientContent() {
 
   const handlePageChange = (page: number) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString({ page })}`);
+      pushQueryUrl(`${pathname}?${createQueryString({ page })}`);
     });
   };
 
@@ -404,7 +405,7 @@ export function GaStockClientContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 

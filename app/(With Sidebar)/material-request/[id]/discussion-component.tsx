@@ -4,7 +4,6 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { useRouter } from "next/navigation";
 import { Discussion, DiscussionSubmitPayload } from "@/type";
 import { logActivity } from "@/services/logService";
 import { sendNotification } from "@/lib/notifications/client";
@@ -21,7 +20,6 @@ export function DiscussionSection({
 }: DiscussionSectionProps) {
   const [discussions, setDiscussions] = useState(initialDiscussions);
   const supabase = createClient();
-  const router = useRouter();
 
   const submit = async (payload: DiscussionSubmitPayload) => {
     const {
@@ -101,8 +99,10 @@ export function DiscussionSection({
         : []),
     ]);
 
+    // Tanpa router.refresh(): halaman ini client component (tidak ada data
+    // server yang perlu disegarkan), dan setelah deploy refresh() memaksa
+    // full reload.
     setDiscussions(updatedDiscussions);
-    router.refresh();
   };
 
   return (

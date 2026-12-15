@@ -8,10 +8,12 @@
 //    register() & akan mendapat registrasi yg sama.
 //  - warna status bar ikut tema (ThemeColorSync)
 //  - link internal _blank tetap di dalam app (StandaloneLinkHandler)
+//  - ajakan muat ulang kalau tab masih versi sebelum deploy (StaleVersionNotice)
 
 import { useEffect } from "react";
 import { ThemeColorSync } from "./theme-color-sync";
 import { StandaloneLinkHandler } from "./standalone-link-handler";
+import { StaleVersionNotice } from "./stale-version-notice";
 
 function useRegisterServiceWorker() {
   useEffect(() => {
@@ -28,6 +30,7 @@ export function PwaSupport() {
     <>
       <ThemeColorSync />
       <StandaloneLinkHandler />
+      <StaleVersionNotice />
     </>
   );
 }

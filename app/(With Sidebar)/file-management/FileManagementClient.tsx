@@ -69,6 +69,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
@@ -201,15 +202,15 @@ export function FileManagementClientContent() {
 
   const handleFilterChange = useCallback(
     (updates: Record<string, string | number | undefined>) => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     },
-    [router, pathname, createQueryString]
+    [pathname, createQueryString]
   );
 
   const handlePageChange = (page: number) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(page));
-    router.push(`${pathname}?${params.toString()}`);
+    pushQueryUrl(`${pathname}?${params.toString()}`);
   };
 
 
@@ -359,7 +360,7 @@ export function FileManagementClientContent() {
     resetSearchInput();
     setStartDateInput("");
     setEndDateInput("");
-    router.push(pathname);
+    pushQueryUrl(pathname);
   };
 
   // --- Chip filter aktif ---

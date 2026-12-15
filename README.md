@@ -77,6 +77,7 @@ Dengan dua file itu, `npm run dev` **tidak menyentuh production sama sekali**.
 | `VPS_SUPABASE_URL`, `VPS_SUPABASE_SERVICE_ROLE_KEY`, `VPS_SUPABASE_STORAGE_BUCKET` | Storage attachment di VPS (server) |
 | `NEXT_PUBLIC_VPS_SUPABASE_URL`, `NEXT_PUBLIC_VPS_SUPABASE_ANON_KEY` | Upload langsung dari browser ke storage VPS (anon key, **bukan** service role) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push. Generate sekali (`npx web-push generate-vapid-keys`); jangan diganti setelah user mulai subscribe |
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | Menjaga ID Server Action tetap sama antar deploy, supaya tab yang belum di-refresh tidak error. Generate sekali (cara di `.env.example`), wajib tersedia saat **build** dan runtime; jangan diganti |
 | `NEXT_PUBLIC_FONNTE_TOKEN`                                 | Notifikasi WhatsApp lewat Fonnte                         |
 | `NEXT_PUBLIC_SITE_URL` | Domain production (canonical, sitemap, gambar share). Kosong = domain production Vercel |
 | `NEXT_PUBLIC_GOA_URL`                                      | Base URL web GOA untuk app switcher di sidebar           |

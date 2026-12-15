@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { ActiveFilter, FilterPanel } from "@/components/filter-panel";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl, replaceQueryUrl } from "@/lib/query-url";
 import { createClient } from "@/lib/supabase/client";
 import {
   TableBody,
@@ -172,7 +173,7 @@ export default function BarangClient() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -181,7 +182,7 @@ export default function BarangClient() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
 
@@ -370,7 +371,7 @@ export default function BarangClient() {
       const params = new URLSearchParams(searchParams.toString());
       params.delete("id");
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      replaceQueryUrl(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     }
   };
 
@@ -384,7 +385,7 @@ export default function BarangClient() {
   const clearFilters = () => {
     resetSearchInput();
     startTransition(() => {
-      router.push(pathname);
+      pushQueryUrl(pathname);
     });
   };
 

@@ -6,14 +6,14 @@
 // langsung membuka percakapannya).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { replaceQueryUrl } from "@/lib/query-url";
 import { toast } from "@/lib/toast";
 import { createClient } from "@/lib/supabase/client";
 import { fetchSupportTickets } from "@/services/supportChatService";
 import { Profile, SupportTicket } from "@/type";
 
 export function useSupportTickets(asAdmin: boolean) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const selectedId = Number(searchParams.get("t")) || null;
@@ -102,9 +102,9 @@ export function useSupportTickets(asAdmin: boolean) {
       if (id) params.set("t", String(id));
       else params.delete("t");
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      replaceQueryUrl(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [pathname, router, searchParams],
+    [pathname, searchParams],
   );
 
   const selected = useMemo(

@@ -53,7 +53,8 @@ import {
   MapPin,
   Building2,
 } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { useEffect, useState, useCallback, useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { Vendor, Profile } from "@/type";
@@ -279,7 +280,6 @@ const SEARCH_FIELDS = [
 
 export function VendorManagementClientContent() {
   const s = createClient();
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -313,7 +313,7 @@ export function VendorManagementClientContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
 
@@ -341,7 +341,7 @@ export function VendorManagementClientContent() {
 
   const handlePageChange = (page: number) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString({ page })}`);
+      pushQueryUrl(`${pathname}?${createQueryString({ page })}`);
     });
   };
 
@@ -349,7 +349,7 @@ export function VendorManagementClientContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -373,7 +373,7 @@ export function VendorManagementClientContent() {
       }
     }
     fetchData();
-  }, [s, currentPage, limit, searchTerm, sortFilter, router]);
+  }, [s, currentPage, limit, searchTerm, sortFilter]);
 
   useEffect(() => {
     loadData();

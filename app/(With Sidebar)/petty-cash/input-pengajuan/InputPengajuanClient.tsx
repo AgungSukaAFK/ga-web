@@ -29,6 +29,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { replaceQueryUrl } from "@/lib/query-url";
 import Link from "next/link";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
@@ -398,7 +399,7 @@ export default function InputPengajuanClient() {
   const applyTemplate = (id: number) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("template", String(id));
-    router.replace(`/petty-cash/input-pengajuan?${params.toString()}`);
+    replaceQueryUrl(`/petty-cash/input-pengajuan?${params.toString()}`);
   };
 
   const handleSubmit = async () => {

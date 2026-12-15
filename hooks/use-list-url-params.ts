@@ -5,7 +5,8 @@
 
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { LIMIT_OPTIONS } from "@/type/enum";
 
 const DEFAULT_LIMIT = 25;
@@ -13,7 +14,6 @@ const DEFAULT_LIMIT = 25;
 type ParamUpdates = Record<string, string | number | undefined>;
 
 export function useListUrlParams() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -34,7 +34,7 @@ export function useListUrlParams() {
     const query = params.toString();
     // scroll: false - halaman Petty Cash bisa punya beberapa tabel, jadi ganti
     // halaman di tabel bawah tidak boleh melempar user ke atas.
-    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    pushQueryUrl(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
   /** Sama seperti setParams, tapi kembali ke halaman 1. */

@@ -39,7 +39,8 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import {
   Suspense,
   useEffect,
@@ -197,7 +198,6 @@ type MrManagementColumnId = (typeof MR_MANAGEMENT_COLUMNS)[number]["id"];
 
 export default function MrManagementClient() {
   const s = createClient();
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -260,7 +260,7 @@ export default function MrManagementClient() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
   const [startDateInput, setStartDateInput] = useState(startDate);
@@ -297,7 +297,7 @@ export default function MrManagementClient() {
   const handlePageChange = (page: number) => {
     const queryString = createQueryString({ page });
     startTransition(() => {
-      router.push(`${pathname}?${queryString}`);
+      pushQueryUrl(`${pathname}?${queryString}`);
     });
   };
 
@@ -468,7 +468,7 @@ export default function MrManagementClient() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -487,7 +487,7 @@ export default function MrManagementClient() {
     setEndDateInput("");
     setMinEstimasiInput("");
     setMaxEstimasiInput("");
-    router.push(pathname);
+    pushQueryUrl(pathname);
 
     if (currentUser?.company) {
       if (currentUser.company === "LOURDES")

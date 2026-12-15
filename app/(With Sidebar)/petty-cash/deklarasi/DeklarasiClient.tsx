@@ -103,7 +103,7 @@ import { PcCoaBadge } from "@/components/petty-cash/PcCoaBadge";
 import { PcDownloadMenuItems } from "@/components/petty-cash/PcPrintMenu";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { replaceQueryUrl } from "@/lib/query-url";
 import {
   Loader2,
   RefreshCcw,
@@ -206,7 +206,6 @@ type DeclareRow = {
 export default function DeklarasiClient() {
   const notesEditorRef = useRef<RichMentionEditorHandle>(null);
   const supabase = createClient();
-  const router = useRouter();
   const isMobile = useIsMobile();
   const { searchParams, page, limit, setParams, setFilters } =
     useListUrlParams();
@@ -306,7 +305,7 @@ export default function DeklarasiClient() {
       toast.info("Tarikan ini sudah tidak perlu dideklarasikan.");
     }
     // replace: tombol Back tidak boleh membuka form-nya lagi.
-    router.replace("/petty-cash/deklarasi", { scroll: false });
+    replaceQueryUrl("/petty-cash/deklarasi", { scroll: false });
   }, [loading, deepLinkSv]);
 
   const closeDeclareForm = () => {

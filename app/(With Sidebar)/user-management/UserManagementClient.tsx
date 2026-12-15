@@ -35,6 +35,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Edit } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { useEffect, useState, useCallback, useTransition } from "react";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
@@ -161,7 +162,7 @@ export function UserManagementClientContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
 
@@ -336,7 +337,7 @@ export function UserManagementClientContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -459,7 +460,7 @@ export function UserManagementClientContent() {
   const clearFilters = () => {
     resetSearchInput();
     startTransition(() => {
-      router.push(pathname);
+      pushQueryUrl(pathname);
     });
   };
 

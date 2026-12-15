@@ -77,6 +77,7 @@ import {
   PowerOff,
 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { User } from "@supabase/supabase-js";
 import { LIMIT_OPTIONS } from "@/type/enum";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
@@ -443,7 +444,7 @@ export function PettyCashBudgetingClientContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
 
@@ -478,7 +479,7 @@ export function PettyCashBudgetingClientContent() {
 
   const handlePageChange = (page: number) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString({ page })}`);
+      pushQueryUrl(`${pathname}?${createQueryString({ page })}`);
     });
   };
 
@@ -539,7 +540,7 @@ export function PettyCashBudgetingClientContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 

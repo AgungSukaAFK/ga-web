@@ -14,6 +14,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { Content } from "@/components/content";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -292,6 +293,11 @@ function PurchaseOrderPageContent() {
   );
   const [isQuickViewOpen, setIsQuickViewOpen] = useState(false);
   const quickTracking = useQuickTracking(fetchPoQuickTracking);
+  // Unduh chunk-nya sejak awal: setelah deploy, file versi lama sudah tidak
+  // ada di server dan membuka Quick View dari tab lama akan membuat crash.
+  useEffect(() => {
+    loadPoQuickTracking().catch(() => {});
+  }, []);
 
   const router = useRouter();
   const pathname = usePathname();
@@ -330,7 +336,7 @@ function PurchaseOrderPageContent() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
   const [startDateInput, setStartDateInput] = useState(startDate);
@@ -390,7 +396,7 @@ function PurchaseOrderPageContent() {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(page));
     startTransition(() => {
-      router.push(`${pathname}?${params.toString()}`);
+      pushQueryUrl(`${pathname}?${params.toString()}`);
     });
   };
 
@@ -522,7 +528,7 @@ function PurchaseOrderPageContent() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -835,7 +841,7 @@ function PurchaseOrderPageContent() {
     setMinPriceInput("");
     setMaxPriceInput("");
     startTransition(() => {
-      router.push(pathname);
+      pushQueryUrl(pathname);
     });
   };
 

@@ -36,7 +36,8 @@ import {
   Plus,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import {
   Fragment,
   useEffect,
@@ -216,7 +217,6 @@ export function MaterialRequestContent({
   onlyMine?: boolean;
 } = {}) {
   const s = createClient();
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -247,6 +247,11 @@ export function MaterialRequestContent({
     Record<number, boolean>
   >({});
   const quickTracking = useQuickTracking(fetchMrQuickTracking);
+  // Unduh chunk-nya sejak awal: setelah deploy, file versi lama sudah tidak
+  // ada di server dan membuka Quick View dari tab lama akan membuat crash.
+  useEffect(() => {
+    loadMrQuickTracking().catch(() => {});
+  }, []);
   // Peta kode_po -> {id, status} utk badge PO Refs per item di Quick View.
   const quickViewPoRefsMap = useMemo(() => {
     const map: Record<string, { id: number; status: string }> = {};
@@ -281,7 +286,7 @@ export function MaterialRequestContent({
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
   const [startDateInput, setStartDateInput] = useState(startDate);
@@ -316,7 +321,7 @@ export function MaterialRequestContent({
   const handlePageChange = (page: number) => {
     const queryString = createQueryString({ page });
     startTransition(() => {
-      router.push(`${pathname}?${queryString}`);
+      pushQueryUrl(`${pathname}?${queryString}`);
     });
   };
 
@@ -517,7 +522,7 @@ export function MaterialRequestContent({
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
@@ -537,7 +542,7 @@ export function MaterialRequestContent({
     setMinEstimasiInput("");
     setMaxEstimasiInput("");
 
-    router.push(pathname);
+    pushQueryUrl(pathname);
 
     if (currentUser?.company) {
       if (currentUser.company === "LOURDES")

@@ -37,7 +37,8 @@ import { Combobox, ComboboxData } from "@/components/combobox";
 import { createClient } from "@/lib/supabase/client";
 import { isGADepartment } from "@/lib/constants/departments";
 import { Loader2, Edit, Plus, Trash2, Box } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { pushQueryUrl } from "@/lib/query-url";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { PettyCashBarang, Profile } from "@/type";
@@ -396,7 +397,6 @@ const SEARCH_FIELDS = [
 
 export default function PettyCashBarangClient() {
   const supabase = createClient();
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -427,7 +427,7 @@ export default function PettyCashBarangClient() {
     searchTerm,
     (value) =>
       startTransition(() => {
-        router.push(`${pathname}?${createQueryString({ search: value })}`);
+        pushQueryUrl(`${pathname}?${createQueryString({ search: value })}`);
       }),
   );
 
@@ -459,7 +459,7 @@ export default function PettyCashBarangClient() {
 
   const handlePageChange = (page: number) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString({ page })}`);
+      pushQueryUrl(`${pathname}?${createQueryString({ page })}`);
     });
   };
 
@@ -467,7 +467,7 @@ export default function PettyCashBarangClient() {
     updates: Record<string, string | number | undefined>,
   ) => {
     startTransition(() => {
-      router.push(`${pathname}?${createQueryString(updates)}`);
+      pushQueryUrl(`${pathname}?${createQueryString(updates)}`);
     });
   };
 
