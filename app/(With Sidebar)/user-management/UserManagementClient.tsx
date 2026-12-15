@@ -50,6 +50,8 @@ import {
   FilterPanel,
 } from "@/components/filter-panel";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { BulkUserActions, type SelectedUser } from "./BulkUserActions";
+import { Checkbox } from "@/components/ui/checkbox";
 
 // Tipe data spesifik untuk tabel ini
 interface UserForTable extends Profile {
@@ -121,6 +123,27 @@ export function UserManagementClientContent() {
   const [isPending, startTransition] = useTransition();
   const [adminProfile, setAdminProfile] = useState<Profile | null>(null); // State untuk profil admin
   const [reloadKey, setReloadKey] = useState(0); // Dinaikkan untuk refetch setelah tambah user
+  // User yang dicentang (tetap tersimpan saat pindah halaman/filter).
+  const [selected, setSelected] = useState<Map<string, SelectedUser>>(
+    () => new Map(),
+  );
+
+  const toggleSelect = (user: UserForTable, checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (checked) {
+        next.set(user.id, {
+          id: user.id,
+          nama: user.nama ?? null,
+          email: user.email,
+          is_active: user.is_active,
+        });
+      } else {
+        next.delete(user.id);
+      }
+      return next;
+    });
+  };
 
   // State dari URL
   const currentPage = Number(searchParams.get("page") || "1");
@@ -281,6 +304,32 @@ export function UserManagementClientContent() {
     reloadKey,
   ]); // Tambahkan adminProfile sebagai dependency jika perlu
 
+
+  const pageSelectedCount = userList.filter((u) => selected.has(u.id)).length;
+  const headerChecked: boolean | "indeterminate" =
+    userList.length > 0 && pageSelectedCount === userList.length
+      ? true
+      : pageSelectedCount > 0
+        ? "indeterminate"
+        : false;
+  const toggleSelectPage = (checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      userList.forEach((u) => {
+        if (checked) {
+          next.set(u.id, {
+            id: u.id,
+            nama: u.nama ?? null,
+            email: u.email,
+            is_active: u.is_active,
+          });
+        } else {
+          next.delete(u.id);
+        }
+      });
+      return next;
+    });
+  };
 
   // Handler untuk filter
   const handleFilterChange = (
@@ -582,12 +631,34 @@ export function UserManagementClientContent() {
         </FilterPanel>
       </div>
 
+      <BulkUserActions
+        selected={Array.from(selected.values())}
+        currentUserId={adminProfile?.id}
+        adminCompany={adminProfile?.company}
+        roles={dataRole}
+        lokasiOptions={dataLokasi}
+        departmentOptions={dataDepartment}
+        onClear={() => setSelected(new Map())}
+        onDone={() => {
+          setSelected(new Map());
+          setReloadKey((k) => k + 1);
+        }}
+      />
+
       {/* --- Table Section --- */}
       <StickyHeaderTable
         className="min-w-[1000px]"
         containerClassName="border rounded-md overflow-x-auto"
         header={
             <TableRow>
+              <TableHead className="w-[40px]">
+                <Checkbox
+                  aria-label="Pilih semua di halaman ini"
+                  checked={headerChecked}
+                  onCheckedChange={(c) => toggleSelectPage(c === true)}
+                  disabled={loading || userList.length === 0}
+                />
+              </TableHead>
               <TableHead className="w-[50px]">No</TableHead>
               <SortableTableHead
                 sortKey="nama"
@@ -646,7 +717,7 @@ export function UserManagementClientContent() {
         <TableBody>
           {loading || isPending ? (
             <TableRow>
-              <TableCell colSpan={10} className="text-center h-24">
+              <TableCell colSpan={11} className="text-center h-24">
                 <div className="flex justify-center items-center gap-2">
                   <Loader2 className="h-5 w-5 animate-spin" />
                   Memuat data...
@@ -659,7 +730,15 @@ export function UserManagementClientContent() {
                 key={user.id}
                 onClick={() => router.push(`/user-management/${user.id}`)}
                 className="cursor-pointer"
+                data-state={selected.has(user.id) ? "selected" : undefined}
               >
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    aria-label={`Pilih ${user.nama || user.email}`}
+                    checked={selected.has(user.id)}
+                    onCheckedChange={(c) => toggleSelect(user, c === true)}
+                  />
+                </TableCell>
                 <TableCell className="font-medium">
                   {(currentPage - 1) * limit + index + 1}
                 </TableCell>
@@ -708,7 +787,7 @@ export function UserManagementClientContent() {
             ))
           ) : (
             <TableRow>
-              <TableCell colSpan={10} className="text-center h-24">
+              <TableCell colSpan={11} className="text-center h-24">
                 Tidak ada user yang ditemukan.
               </TableCell>
             </TableRow>
