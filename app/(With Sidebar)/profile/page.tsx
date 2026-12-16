@@ -655,9 +655,16 @@ export default function Dashboard() {
                 Password Saat Ini
               </Label>
               <div className="relative">
+                {/* Sengaja "new-password", bukan "current-password": supaya
+                    password tersimpan tidak terisi otomatis lalu bisa dilihat
+                    lewat tombol mata. "off" diabaikan browser untuk password.
+                    Atribut data-* untuk ekstensi 1Password, LastPass, Bitwarden. */}
                 <Input
                   type={showCurrentPassword ? "text" : "password"}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   disabled={isChangingPassword}
