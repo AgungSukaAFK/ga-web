@@ -111,7 +111,12 @@ import {
   SearchableSelectContent,
   SearchableSelectItem,
 } from "@/components/ui/searchable-select";
-import { fetchActiveCostCenters, convertMrCompany } from "@/services/mrService";
+import {
+  fetchActiveCostCenters,
+  convertMrCompany,
+  rebuildKodeMrForDepartment,
+} from "@/services/mrService";
+import { dataDepartment } from "@/type/comboboxData";
 import { format } from "date-fns";
 import { DATA_LEVEL, DOC_STATUS_CANCELLED, STATUS_OPTIONS } from "@/type/enum";
 import { AdminDocumentActionsMenu } from "@/components/admin-document-actions/AdminDocumentActionsMenu";
@@ -434,14 +439,38 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
     // Hapus field relasi sebelum update
     const { cost_center, users_with_profiles, ...restOfData } = mr as any;
 
+    // Departemen berubah -> identifier kode_mr ikut (khusus MR Head Office,
+    // sama dengan alur validasi GA). PO/GR merujuk MR lewat mr_id, jadi
+    // ganti kode_mr tidak memutus relasi.
+    const baselineDepartment: string =
+      changeBaselineRef.current?.department ?? mr.department;
+    const baselineKodeMr: string =
+      changeBaselineRef.current?.kode_mr ?? mr.kode_mr;
+    const departmentChanged =
+      !!mr.department && mr.department !== baselineDepartment;
+    const newKodeMr = departmentChanged
+      ? rebuildKodeMrForDepartment(
+          baselineKodeMr,
+          baselineDepartment,
+          mr.department,
+        )
+      : null;
+    const effectiveKodeMr = newKodeMr ?? baselineKodeMr;
+
     const updateData = {
       ...restOfData,
+      kode_mr: effectiveKodeMr,
+      department: mr.department,
       orders: itemPlan.orders,
       cost_estimation: String(mr.cost_estimation),
       cost_center_id: mr.cost_center_id,
       prioritas: mr.prioritas,
       level: mr.level,
-      due_date: mr.due_date,
+      // Kolom `date`: kirim tanggal lokal (yyyy-MM-dd). Date object akan
+      // jadi ISO UTC dan di WIB mundur 1 hari saat disimpan.
+      due_date: mr.due_date
+        ? format(new Date(mr.due_date), "yyyy-MM-dd")
+        : null,
       approvals: approvalPlan.approvals,
       status: approvalPlan.status,
     };
@@ -455,7 +484,10 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
     if (updateError) {
       toast.error("Gagal menyimpan perubahan", {
         id: toastId,
-        description: updateError.message,
+        description:
+          updateError.code === "23505" && newKodeMr
+            ? `Kode MR ${newKodeMr} sudah dipakai MR lain - departemen tidak bisa diganti ke ${mr.department}.`
+            : updateError.message,
       });
     } else {
       // LOG ACTIVITY: Update MR by Admin
@@ -473,13 +505,34 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
           "UPDATE_MR_ADMIN",
           "material_request",
           String(mr.id),
-          `Admin ${userProfile?.nama || "Unknown"} mengubah ${changes.length} data MR ${mr.kode_mr}`,
+          `Admin ${userProfile?.nama || "Unknown"} mengubah ${changes.length} data MR ${effectiveKodeMr}`,
           { changes, mode: "admin" },
         );
       }
+      // Log khusus departemen - format sama dengan validasi GA
+      // (material-request/validate/[id]).
+      if (departmentChanged) {
+        const kodeNote = newKodeMr
+          ? ` Kode MR diperbarui: ${baselineKodeMr} → ${newKodeMr}.`
+          : " Kode MR tidak berubah (berbasis lokasi).";
+        await logActivity(
+          currentUser.id,
+          "UPDATE_MR_DEPARTMENT",
+          "material_request",
+          String(mr.id),
+          `Admin ${userProfile?.nama || "Unknown"} mengubah departemen MR dari "${baselineDepartment}" menjadi "${mr.department}".${kodeNote}`,
+          {
+            old_department: baselineDepartment,
+            new_department: mr.department,
+            old_kode_mr: baselineKodeMr,
+            new_kode_mr: newKodeMr,
+          },
+        );
+      }
+      if (newKodeMr) itemPlan = { ...itemPlan, kodeMr: newKodeMr };
       await applyAdminMrApprovalEffects(approvalPlan, {
         mrId: Number(mr.id),
-        kodeMr: mr.kode_mr,
+        kodeMr: effectiveKodeMr,
         creatorId: mr.userid,
         actorId: currentUser.id,
         actorName: userProfile?.nama || "Unknown",
@@ -540,7 +593,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
   };
 
   const handleComboboxChange = (
-    field: "kategori" | "tujuan_site" | "cost_center_id",
+    field: "kategori" | "tujuan_site" | "cost_center_id" | "department",
     value: string,
   ) => {
     if (!mr) return;
@@ -1294,11 +1347,42 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                     label="Tanggal Dibuat"
                     value={formatDateFriendly(mr.created_at)}
                   />
-                  <div className="space-y-1">
+                  <div id={MR_EDIT_TARGETS.department} className="space-y-1 rounded-md">
                     <Label htmlFor="department">Departemen</Label>
-                    <p className="p-2 border rounded-md bg-muted/50 min-h-[36px] flex items-center min-w-0 [overflow-wrap:anywhere]">
-                      {mr.department || "-"}
-                    </p>
+                    {isEditing ? (
+                      <Combobox
+                        id="department"
+                        data={dataDepartment}
+                        onChange={(v) => handleComboboxChange("department", v)}
+                        defaultValue={mr.department}
+                        placeholder="Pilih departemen..."
+                        disabled={actionLoading}
+                      />
+                    ) : (
+                      <p className="p-2 border rounded-md bg-muted/50 min-h-[36px] flex items-center min-w-0 [overflow-wrap:anywhere]">
+                        {mr.department || "-"}
+                      </p>
+                    )}
+                    {(() => {
+                      const base = changeBaselineRef.current;
+                      if (!base || !mr.department || mr.department === base.department)
+                        return null;
+                      const preview = rebuildKodeMrForDepartment(
+                        base.kode_mr,
+                        base.department,
+                        mr.department,
+                      );
+                      return (
+                        <p className="text-xs text-muted-foreground">
+                          {base.department || "-"} → {mr.department}.{" "}
+                          {preview
+                            ? `Kode MR akan menjadi ${preview}.`
+                            : "Kode MR tidak berubah (berbasis lokasi)."}
+                          {mr.approvals.length > 0 &&
+                            " Jalur approval tidak ikut berubah - ganti approver pending lewat Substitusi bila perlu."}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div id={MR_EDIT_TARGETS.kategori} className="space-y-1 rounded-md">
                     <Label htmlFor="kategori">Kategori</Label>

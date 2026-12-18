@@ -16,6 +16,7 @@ import { WAJIB_LAMPIRAN_KATEGORI } from "@/lib/constants/mr";
 /** id elemen tujuan scroll - pasang di wrapper field/section halaman. */
 export const MR_EDIT_TARGETS = {
   kategori: "mr-field-kategori",
+  department: "mr-field-department",
   prioritas: "mr-field-prioritas",
   tujuan: "mr-field-tujuan",
   costCenter: "mr-field-cost-center",

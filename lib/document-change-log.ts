@@ -155,6 +155,7 @@ export function diffMrChanges(
       { label: "Status", read: (d) => text(d.status) },
       { label: "Kategori", read: (d) => text(d.kategori) },
       { label: "Departemen", read: (d) => text(d.department) },
+      { label: "Kode MR", read: (d) => text(d.kode_mr) },
       { label: "Tujuan Site", read: (d) => text(d.tujuan_site) },
       { label: "Cost Center", read: (d) => text(costCenterName(d.cost_center_id)) },
       { label: "Prioritas", read: (d) => text(d.prioritas) },
