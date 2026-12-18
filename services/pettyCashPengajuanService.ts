@@ -5,6 +5,11 @@
 // di-set otomatis oleh trigger DB dari auth.uid() (lihat
 // supabase/migrations/0004_petty_cash.sql (asal: petty_cash_pengajuan_setup.sql)).
 
+import {
+  assertPcApprovalUpdated,
+  fetchMyPcTurnIds,
+  getPcApproverIdentity,
+} from "@/services/pcApproverService";
 import { createClient } from "@/lib/supabase/client";
 import {
   Attachment,
@@ -18,7 +23,7 @@ import { fetchPendingSubVouchers } from "@/services/pettyCashSubVoucherService";
 import {
   advanceApproval,
   buildEditAndApproveUpdate,
-  isMyApprovalTurn,
+  stampPcApprovalPath,
   rejectApproval,
 } from "@/lib/pcApprovalFlow";
 import { generateRandomId } from "@/lib/utils";
@@ -327,7 +332,7 @@ export const createPettyCashPengajuan = async (
       total_amount: totalAmount,
       attachments: payload.attachments,
       status: "In Approval",
-      approvals: template.approval_path,
+      approvals: stampPcApprovalPath(template.approval_path, payload.company_code),
       discussions: [],
       revisions: [],
     };
@@ -370,7 +375,7 @@ export const createPettyCashPengajuan = async (
       docType: "pengajuan",
       docId: created.id,
       kode: created.kode_pengajuan,
-      firstApproverId: created.approvals?.[0]?.userid,
+      firstApprover: created.approvals?.[0],
     });
     return created;
   }
@@ -506,30 +511,28 @@ export const fetchPengajuanById = async (
 };
 
 /**
- * Antrian approval Pengajuan milik `userId` - prefilter server-side pakai
- * containment jsonb (siapapun yang tercatat "pending" di approvals-nya),
- * TAPI ini belum berarti giliran dia (semua approver mulai "pending" saat
- * dibuat, lihat komentar lib/pcApprovalFlow.ts) - makanya masih difilter
- * lagi di sini pakai isMyApprovalTurn sebelum dikembalikan ke UI.
+ * Antrian approval Pengajuan milik user login - id dokumen yang SEDANG
+ * gilirannya diambil dari RPC pc_my_turn_doc_ids (ikut menghitung step grup
+ * by departemen / approver alternatif, lihat services/pcApproverService.ts).
  */
 export const fetchPengajuanApprovalQueue = async (
-  userId: string,
+  _userId: string,
 ): Promise<PettyCashPengajuan[]> => {
+  const ids = await fetchMyPcTurnIds("pengajuan");
+  if (ids.length === 0) return [];
+
   const { data, error } = await supabase
     .from("petty_cash_pengajuan")
     .select(
       "*, users_with_profiles:profiles!user_id(nama, email), petty_cash_budget(name, current_budget)",
     )
     .eq("status", "In Approval")
-    .contains(
-      "approvals",
-      JSON.stringify([{ userid: userId, status: "pending" }]),
-    )
+    .in("id", ids)
     .order("created_at", { ascending: true });
 
   if (error) throw error;
   const rows = (data ?? []) as unknown as PettyCashPengajuan[];
-  return rows.filter((row) => isMyApprovalTurn(row.approvals, userId));
+  return rows;
 };
 
 /**
@@ -545,26 +548,30 @@ export const approvePengajuanStep = async (
   >,
   userId: string,
 ): Promise<void> => {
-  const result = advanceApproval(pengajuan.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const result = advanceApproval(pengajuan.approvals, me);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_pengajuan")
     .update({
       status: result.isLastApprover ? "Approved" : "In Approval",
       approvals: result.approvals,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", pengajuan.id);
+    .eq("id", pengajuan.id)
+    .eq("approvals", JSON.stringify(pengajuan.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "pengajuan",
     docId: pengajuan.id,
     kode: pengajuan.kode_pengajuan,
     creatorId: pengajuan.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };
@@ -583,7 +590,8 @@ export const rejectPengajuanStep = async (
   userName: string,
   reason: string,
 ): Promise<void> => {
-  const updatedApprovals = rejectApproval(pengajuan.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const updatedApprovals = rejectApproval(pengajuan.approvals, me);
   if (!updatedApprovals)
     throw new Error("Bukan giliran Anda untuk menolak dokumen ini.");
 
@@ -594,7 +602,7 @@ export const rejectPengajuanStep = async (
     timestamp: new Date().toISOString(),
   };
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_pengajuan")
     .update({
       status: "Rejected",
@@ -602,9 +610,12 @@ export const rejectPengajuanStep = async (
       discussions: [...(pengajuan.discussions || []), newDiscussion],
       updated_at: new Date().toISOString(),
     })
-    .eq("id", pengajuan.id);
+    .eq("id", pengajuan.id)
+    .eq("approvals", JSON.stringify(pengajuan.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "pengajuan",
@@ -653,12 +664,13 @@ export const editAndApprovePengajuanStep = async (
   userName: string,
   edits: EditPengajuanEdits,
 ): Promise<void> => {
-  const result = buildEditAndApproveUpdate(pengajuan, userId, userName);
+  const me = await getPcApproverIdentity(userId);
+  const result = buildEditAndApproveUpdate(pengajuan, me, userName);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
   const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_pengajuan")
     .update({
       status: result.status,
@@ -673,16 +685,19 @@ export const editAndApprovePengajuanStep = async (
       budget_id: edits.budget_id,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", pengajuan.id);
+    .eq("id", pengajuan.id)
+    .eq("approvals", JSON.stringify(pengajuan.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "pengajuan",
     docId: pengajuan.id,
     kode: pengajuan.kode_pengajuan,
     creatorId: pengajuan.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };

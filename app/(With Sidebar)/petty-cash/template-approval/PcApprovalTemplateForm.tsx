@@ -15,6 +15,11 @@
 // "Level" per baris (Dicek/Disetujui/Dijalankan Oleh, lihat PcApprovalLevel)
 // juga bukan percabangan logic - cuma label peran utk tampilan & kolom tanda
 // tangan cetak. Urutannya wajib tidak mundur (findPcLevelOrderError).
+//
+// Tiap step boleh berisi BEBERAPA kandidat (user dan/atau departemen) dengan
+// logika ATAU - cukup satu yang approve (lihat buildPcStep &
+// isPcStepForUser, lib/pcApprovalFlow.ts). Kandidat departemen = approver/
+// admin di departemen itu, satu perusahaan dengan dokumen.
 
 "use client";
 
@@ -27,15 +32,19 @@ import {
   PcApprovalTemplate,
   PcTemplateFormInput,
 } from "@/services/pcApprovalTemplateService";
-import { PcApprovalLevel, PcApprovalType } from "@/type";
+import { PcApprovalCandidate, PcApprovalLevel, PcApprovalType } from "@/type";
 import {
   PC_APPROVAL_LEVEL_OPTIONS,
   PC_APPROVAL_TYPE_DEKLARASI,
   PC_APPROVAL_TYPE_OPTIONS,
 } from "@/type/enum";
 import {
+  buildPcStep,
+  candidateKey,
+  describePcCandidate,
   findPcLevelOrderError,
   getPcApprovalLevel,
+  getPcStepCandidates,
   hasFinanceApprover,
 } from "@/lib/pcApprovalFlow";
 import { Input } from "@/components/ui/input";
@@ -53,9 +62,11 @@ import { toast } from "@/lib/toast";
 import {
   ArrowDown,
   ArrowUp,
+  Building2,
   Loader2,
   Plus,
   Search,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -87,8 +98,14 @@ interface PcApprovalTemplateFormProps {
 
 // Sama seperti TemplateForm.tsx: butuh identitas baris yang stabil (React key
 // + target move/remove) terlepas dari userid, karena user yang sama boleh
-// muncul lebih dari sekali di jalur yang sama.
-type ApprovalRow = PcApprover & { _rowKey: string };
+// muncul lebih dari sekali di jalur yang sama. Disimpan sebagai daftar
+// kandidat, baru dibentuk jadi PcApprover saat simpan (buildPcStep).
+type ApprovalRow = {
+  _rowKey: string;
+  level: PcApprovalLevel | null;
+  candidates: PcApprovalCandidate[];
+};
+const NEW_STEP_TARGET = "__new__";
 type AutoRuleRow = Partial<PcAutoRule> & { _rowKey: string };
 
 const makeRowKey = () =>
@@ -100,10 +117,13 @@ const makeRowKey = () =>
 // (getPcApprovalLevel) supaya GA tinggal cek & simpan, bukan isi dari nol.
 const toApprovalRows = (path: PcApprover[] | undefined): ApprovalRow[] =>
   (path || []).map((a, i, arr) => ({
-    ...a,
     level: getPcApprovalLevel(arr, i),
+    candidates: getPcStepCandidates(a),
     _rowKey: makeRowKey(),
   }));
+
+const toApprovers = (rows: ApprovalRow[]): PcApprover[] =>
+  rows.map((r) => buildPcStep(r.candidates, r.level));
 
 export function PcApprovalTemplateForm({
   initialData,
@@ -136,6 +156,10 @@ export function PcApprovalTemplateForm({
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Kandidat baru masuk ke step baru, atau jadi alternatif (ATAU) di step
+  // yang sudah ada.
+  const [addTarget, setAddTarget] = useState<string>(NEW_STEP_TARGET);
+  const [deptToAdd, setDeptToAdd] = useState("");
 
   useEffect(() => {
     if (initialData) {
@@ -146,11 +170,13 @@ export function PcApprovalTemplateForm({
     }
   }, [initialData]);
 
-  const duplicateUserIds = new Set(
+  // Kandidat yang muncul di lebih dari satu step (boleh, tapi ditandai).
+  const duplicateKeys = new Set(
     approvalPath
-      .map((a) => a.userid)
-      .filter((id, idx, arr) => arr.indexOf(id) !== idx),
+      .flatMap((r) => [...new Set(r.candidates.map(candidateKey))])
+      .filter((k, idx, arr) => arr.indexOf(k) !== idx),
   );
+  const approversForRules = toApprovers(approvalPath);
 
   const handleSearch = async () => {
     setIsSearching(true);
@@ -164,30 +190,80 @@ export function PcApprovalTemplateForm({
     }
   };
 
-  const addApprover = (user: User) => {
-    if (approvalPath.some((a) => a.userid === user.id)) {
-      toast.warning(`${user.nama} sudah ada di daftar approval ini.`, {
-        description: "Tetap ditambahkan - cek urutannya.",
-      });
+  const addCandidate = (candidate: PcApprovalCandidate, label: string) => {
+    const key = candidateKey(candidate);
+    const target = approvalPath.find((r) => r._rowKey === addTarget);
+    if (target) {
+      if (target.candidates.some((c) => candidateKey(c) === key)) {
+        toast.error(`${label} sudah ada di step ini.`);
+        return;
+      }
+      setApprovalPath((prev) =>
+        prev.map((r) =>
+          r._rowKey === target._rowKey
+            ? { ...r, candidates: [...r.candidates, candidate] }
+            : r,
+        ),
+      );
+    } else {
+      if (approvalPath.some((r) => r.candidates.some((c) => candidateKey(c) === key))) {
+        toast.warning(`${label} sudah ada di daftar approval ini.`, {
+          description: "Tetap ditambahkan - cek urutannya.",
+        });
+      }
+      setApprovalPath((prev) => [
+        ...prev,
+        {
+          level: prev[prev.length - 1]?.level ?? PC_APPROVAL_LEVEL_OPTIONS[0],
+          candidates: [candidate],
+          _rowKey: makeRowKey(),
+        },
+      ]);
     }
-    setApprovalPath((prev) => [
-      ...prev,
+  };
+
+  const addApprover = (user: User) => {
+    addCandidate(
       {
+        kind: "user",
         userid: user.id,
         nama: user.nama || "",
         department: user.department || "",
         role: user.role || "",
-        level: prev[prev.length - 1]?.level ?? PC_APPROVAL_LEVEL_OPTIONS[0],
-        status: "pending",
-        _rowKey: makeRowKey(),
       },
-    ]);
+      user.nama || "User",
+    );
     setSearchResults([]);
     setSearchQuery("");
   };
 
-  const removeApprover = (rowKey: string) =>
+  const addDepartment = () => {
+    if (!deptToAdd) return;
+    addCandidate(
+      { kind: "department", department: deptToAdd },
+      `Dept. ${deptToAdd}`,
+    );
+    setDeptToAdd("");
+  };
+
+  const removeApprover = (rowKey: string) => {
     setApprovalPath((prev) => prev.filter((a) => a._rowKey !== rowKey));
+    if (addTarget === rowKey) setAddTarget(NEW_STEP_TARGET);
+  };
+
+  // Hapus satu kandidat; step yang jadi kosong ikut terhapus.
+  const removeCandidate = (rowKey: string, key: string) => {
+    const row = approvalPath.find((r) => r._rowKey === rowKey);
+    if (!row) return;
+    if (row.candidates.length <= 1) return removeApprover(rowKey);
+    setApprovalPath((prev) =>
+      prev.map((r) =>
+        r._rowKey === rowKey
+          ? { ...r, candidates: r.candidates.filter((c) => candidateKey(c) !== key) }
+          : r,
+      ),
+    );
+  };
 
   const updateApproverLevel = (rowKey: string, level: PcApprovalLevel) =>
     setApprovalPath((prev) =>
@@ -199,7 +275,7 @@ export function PcApprovalTemplateForm({
   // hasFinanceApprover, lib/pcApprovalFlow.ts - dicek ulang trigger DB).
   const missingFinance =
     approvalType === PC_APPROVAL_TYPE_DEKLARASI &&
-    !hasFinanceApprover(approvalPath);
+    !hasFinanceApprover(approversForRules);
 
   const moveApprover = (index: number, direction: "up" | "down") => {
     const newArr = [...approvalPath];
@@ -230,7 +306,7 @@ export function PcApprovalTemplateForm({
       return;
     }
     if (approvalPath.length === 0) {
-      toast.error("Jalur approval harus memiliki minimal satu orang.");
+      toast.error("Jalur approval harus memiliki minimal satu step.");
       return;
     }
     if (levelOrderErrorIndex !== -1) {
@@ -266,7 +342,7 @@ export function PcApprovalTemplateForm({
       template_name: templateName,
       description,
       approval_type: approvalType,
-      approval_path: approvalPath.map(({ _rowKey, ...rest }) => rest),
+      approval_path: approversForRules,
       auto_rules: autoRules.map(({ _rowKey, ...rest }) => rest as PcAutoRule),
     });
     setIsSaving(false);
@@ -388,27 +464,84 @@ export function PcApprovalTemplateForm({
         )}
       </div>
 
-      <div className="space-y-2">
-        <Label>Bangun Jalur Approval</Label>
-        <div className="flex gap-2">
-          <Input
-            placeholder="Cari nama approver / admin..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleSearch}
-            disabled={isSearching}
-          >
-            {isSearching ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Search />
-            )}
-          </Button>
+      <div className="space-y-3 rounded-md border p-3">
+        <div className="space-y-1">
+          <Label>Bangun Jalur Approval</Label>
+          <p className="text-xs text-muted-foreground">
+            Tiap step bisa berisi lebih dari satu user dan/atau departemen -
+            cukup salah satu yang approve. Departemen berarti approver di
+            departemen itu yang satu perusahaan dengan dokumen.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="pc-add-target" className="text-xs">
+            Tambahkan ke
+          </Label>
+          <Select value={addTarget} onValueChange={setAddTarget}>
+            <SelectTrigger id="pc-add-target" className="w-full sm:w-80">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NEW_STEP_TARGET}>Step baru</SelectItem>
+              {approvalPath.map((row, i) => (
+                <SelectItem key={row._rowKey} value={row._rowKey}>
+                  Step {i + 1} - sebagai alternatif (atau)
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="space-y-2">
+            <Label className="text-xs">User</Label>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Cari nama approver / admin..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSearch}
+                disabled={isSearching}
+                aria-label="Cari user"
+              >
+                {isSearching ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search />
+                )}
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs">Departemen</Label>
+            <div className="flex gap-2">
+              <SearchableSelect value={deptToAdd} onValueChange={setDeptToAdd}>
+                <SearchableSelectTrigger className="w-full">
+                  <SearchableSelectValue placeholder="Pilih departemen..." />
+                </SearchableSelectTrigger>
+                <SearchableSelectContent>
+                  {dataDepartment.map((d) => (
+                    <SearchableSelectItem key={d.value} value={d.value}>
+                      {d.label}
+                    </SearchableSelectItem>
+                  ))}
+                </SearchableSelectContent>
+              </SearchableSelect>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={addDepartment}
+                disabled={!deptToAdd}
+                aria-label="Tambah departemen"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
         </div>
         {searchResults.length > 0 && (
           <div className="space-y-2 border p-2 rounded-md max-h-48 overflow-y-auto">
@@ -436,6 +569,7 @@ export function PcApprovalTemplateForm({
                   variant="outline"
                   className="h-8 w-8 flex-shrink-0"
                   onClick={() => addApprover(user)}
+                  aria-label={`Tambah ${user.nama}`}
                 >
                   <Plus className="h-4 w-4" />
                 </Button>
@@ -450,7 +584,7 @@ export function PcApprovalTemplateForm({
           <TableHeader>
             <TableRow>
               <TableHead className="w-[50px]">Urutan</TableHead>
-              <TableHead>User</TableHead>
+              <TableHead>Approver</TableHead>
               <TableHead className="w-[170px]">Level</TableHead>
               <TableHead className="w-[140px]">Aksi</TableHead>
             </TableRow>
@@ -463,42 +597,83 @@ export function PcApprovalTemplateForm({
                 </TableCell>
               </TableRow>
             )}
-            {approvalPath.map((app, i) => {
-              const isDuplicate = duplicateUserIds.has(app.userid);
+            {approvalPath.map((row, i) => {
+              const isTarget = row._rowKey === addTarget;
               return (
                 <TableRow
-                  key={app._rowKey}
-                  className={cn(
-                    isDuplicate &&
-                      "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-950/50",
-                  )}
+                  key={row._rowKey}
+                  className={cn(isTarget && "bg-primary/5 hover:bg-primary/10")}
                 >
                   <TableCell>{i + 1}</TableCell>
-                  <TableCell
-                    className="font-medium max-w-[220px] truncate"
-                    title={app.nama}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="truncate">{app.nama}</span>
-                      <span className="text-xs text-muted-foreground truncate shrink-0">
-                        ({app.department})
-                      </span>
-                      {isDuplicate && (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500 text-amber-600 dark:text-amber-400 shrink-0"
-                        >
-                          Duplikat
-                        </Badge>
-                      )}
+                  <TableCell className="max-w-[320px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {row.candidates.map((c, ci) => {
+                        const key = candidateKey(c);
+                        const isDuplicate = duplicateKeys.has(key);
+                        return (
+                          <span key={key} className="contents">
+                            {ci > 0 && (
+                              <span className="text-xs text-muted-foreground">
+                                atau
+                              </span>
+                            )}
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "gap-1 pr-1 font-normal",
+                                isDuplicate &&
+                                  "border-amber-500 text-amber-700 dark:text-amber-400",
+                              )}
+                              title={
+                                isDuplicate
+                                  ? "Juga ada di step lain"
+                                  : c.kind === "department"
+                                    ? `Approver departemen ${c.department}`
+                                    : `${c.nama} (${c.department})`
+                              }
+                            >
+                              {c.kind === "department" && (
+                                <Building2 className="h-3 w-3" />
+                              )}
+                              <span className="truncate max-w-[180px]">
+                                {describePcCandidate(c)}
+                              </span>
+                              {c.kind === "user" && c.department && (
+                                <span className="text-muted-foreground">
+                                  ({c.department})
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="rounded-sm p-0.5 hover:bg-muted"
+                                onClick={() => removeCandidate(row._rowKey, key)}
+                                aria-label={`Hapus ${describePcCandidate(c)}`}
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </Badge>
+                          </span>
+                        );
+                      })}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-1.5 text-xs text-muted-foreground"
+                        onClick={() =>
+                          setAddTarget(isTarget ? NEW_STEP_TARGET : row._rowKey)
+                        }
+                      >
+                        {isTarget ? "Selesai" : "+ Alternatif"}
+                      </Button>
                     </div>
                   </TableCell>
                   <TableCell>
                     <Select
-                      value={app.level ?? undefined}
+                      value={row.level ?? undefined}
                       onValueChange={(value) =>
                         updateApproverLevel(
-                          app._rowKey,
+                          row._rowKey,
                           value as PcApprovalLevel,
                         )
                       }
@@ -530,6 +705,7 @@ export function PcApprovalTemplateForm({
                         variant="ghost"
                         onClick={() => moveApprover(i, "up")}
                         disabled={i === 0}
+                        aria-label="Naikkan"
                       >
                         <ArrowUp className="h-4 w-4" />
                       </Button>
@@ -539,6 +715,7 @@ export function PcApprovalTemplateForm({
                         variant="ghost"
                         onClick={() => moveApprover(i, "down")}
                         disabled={i === approvalPath.length - 1}
+                        aria-label="Turunkan"
                       >
                         <ArrowDown className="h-4 w-4" />
                       </Button>
@@ -546,7 +723,8 @@ export function PcApprovalTemplateForm({
                         type="button"
                         size="icon"
                         variant="ghost"
-                        onClick={() => removeApprover(app._rowKey)}
+                        onClick={() => removeApprover(row._rowKey)}
+                        aria-label="Hapus step"
                       >
                         <XCircle className="h-4 w-4 text-destructive" />
                       </Button>
@@ -572,8 +750,8 @@ export function PcApprovalTemplateForm({
       </p>
       {missingFinance && approvalPath.length > 0 && (
         <p className="text-xs text-destructive">
-          Belum ada approver dari departemen Finance - tambahkan minimal 1
-          user Finance ke jalur Approval Deklarasi ini.
+          Belum ada step Finance - tambahkan minimal 1 step yang semua
+          approvernya dari Finance (user Finance atau Dept. Finance).
         </p>
       )}
       <div className="flex justify-end gap-2 pt-4">

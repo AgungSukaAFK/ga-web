@@ -477,14 +477,14 @@ export default function PcApprovalTemplateClient() {
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-1">
                     <Badge variant="outline" className="font-normal">
-                      {template.approval_path.length} orang
+                      {template.approval_path.length} step
                     </Badge>
                     {template.approval_type === PC_APPROVAL_TYPE_DEKLARASI &&
                       !hasFinanceApprover(template.approval_path) && (
                         <Badge
                           variant="outline"
                           className="font-normal border-destructive/40 text-destructive"
-                          title="Approval Deklarasi wajib memiliki minimal 1 approver Finance - Deklarasi baru akan ditolak sampai template ini dilengkapi."
+                          title="Approval Deklarasi wajib memiliki minimal 1 step yang semua approvernya Finance - Deklarasi baru akan ditolak sampai template ini dilengkapi."
                         >
                           Belum ada Finance
                         </Badge>
@@ -615,7 +615,7 @@ export default function PcApprovalTemplateClient() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[50px]">Urutan</TableHead>
-                  <TableHead>Nama</TableHead>
+                  <TableHead>Approver</TableHead>
                   <TableHead>Departemen</TableHead>
                   <TableHead>Level</TableHead>
                 </TableRow>

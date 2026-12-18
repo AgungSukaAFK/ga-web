@@ -15,7 +15,7 @@
 // validasi di atas).
 
 import { createClient } from "@/lib/supabase/client";
-import { PcApprovalLevel, PcApprovalType } from "@/type";
+import { PcApprovalCandidate, PcApprovalLevel, PcApprovalType } from "@/type";
 import {
   PC_APPROVAL_TYPE_DEKLARASI,
   PC_APPROVAL_TYPE_PENGAJUAN,
@@ -30,6 +30,9 @@ const supabase = createClient();
 // approval (lihat handleApprove di petty-cash/[id]/page.tsx). `level` juga
 // bukan percabangan logic - murni label peran (Dicek/Disetujui/Dijalankan
 // Oleh) utk tampilan & kolom tanda tangan cetak.
+// Step grup (approval by departemen / approver alternatif): `alternatives`
+// berisi kandidat ATAU-nya, `userid` kosong - lihat buildPcStep,
+// lib/pcApprovalFlow.ts.
 export interface PcApprover {
   userid: string;
   nama: string;
@@ -38,6 +41,7 @@ export interface PcApprover {
   level?: PcApprovalLevel | null;
   status: "pending" | "approved" | "rejected";
   processed_at?: string | null;
+  alternatives?: PcApprovalCandidate[] | null;
 }
 
 // Kombinasi departemen + site/lokasi + perusahaan yang bikin template ini

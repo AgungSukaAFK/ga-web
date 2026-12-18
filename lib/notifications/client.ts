@@ -733,25 +733,80 @@ export async function getPcFinanceApproverIds(
   }
 }
 
+/**
+ * Penerima notifikasi sebuah step approval PC: orangnya (step biasa), atau
+ * SEMUA kandidat step grup - user yang disebut langsung + approver/admin
+ * aktif di departemen kandidat (company dokumen). Sama aturannya dengan
+ * pc_step_is_for_user di DB (lihat lib/pcApprovalFlow.ts).
+ */
+export async function resolvePcStepRecipientIds(
+  step: PcNotifyStep | null | undefined,
+): Promise<string[]> {
+  if (!step) return [];
+  const alternatives = step.alternatives ?? [];
+  if (alternatives.length === 0) return step.userid ? [step.userid] : [];
+
+  const ids = alternatives.flatMap((c) =>
+    c.kind === "user" ? [c.userid] : [],
+  );
+  const deptCandidates = alternatives.filter((c) => c.kind === "department");
+  if (deptCandidates.length > 0) {
+    try {
+      const supabase = createClient();
+      const results = await Promise.all(
+        deptCandidates.map((c) => {
+          let query = supabase
+            .from("profiles")
+            .select("id")
+            .eq("department", c.department)
+            .in("role", ["approver", "admin"])
+            .eq("is_active", true);
+          if (c.kind === "department" && c.company_code)
+            query = query.eq("company", c.company_code);
+          return query;
+        }),
+      );
+      for (const { data } of results)
+        ids.push(...(data ?? []).map((p: { id: string }) => p.id));
+    } catch {
+      // Notifikasi cuma pelengkap - jangan gagalkan alur approval.
+    }
+  }
+  return [...new Set(ids)];
+}
+
+/** Bentuk minimal step approval yang dibutuhkan notifikasi PC. */
+export interface PcNotifyStep {
+  userid: string;
+  alternatives?:
+    | (
+        | { kind: "user"; userid: string }
+        | { kind: "department"; department: string; company_code?: string | null }
+      )[]
+    | null;
+}
+
 /** Dokumen PC baru masuk jalur approval -> approver pertama. */
 export async function notifyOnPcSubmitted({
   actorId,
   docType,
   docId,
   kode,
-  firstApproverId,
+  firstApprover,
 }: {
   actorId?: string;
   docType: PcApprovalDocType;
   docId: string | number;
   kode: string;
-  firstApproverId?: string;
+  firstApprover?: PcNotifyStep | null;
 }): Promise<void> {
   const actor = await resolveActorId(actorId);
-  if (!firstApproverId || firstApproverId === actor) return;
+  const recipients = (await resolvePcStepRecipientIds(firstApprover)).filter(
+    (id) => id !== actor,
+  );
+  if (recipients.length === 0) return;
   const label = PC_DOC_LABEL[docType];
-  await sendNotification({
-    userId: firstApproverId,
+  await sendNotifications(recipients, {
     actorId: actor,
     type: "pc_submitted",
     title: `Persetujuan ${label} Petty Cash Dibutuhkan`,
@@ -772,7 +827,7 @@ export async function notifyOnPcApproval({
   docId,
   kode,
   creatorId,
-  nextApproverId,
+  nextApprover,
   decision,
 }: {
   actorId?: string;
@@ -780,7 +835,7 @@ export async function notifyOnPcApproval({
   docId: string | number;
   kode: string;
   creatorId: string;
-  nextApproverId?: string;
+  nextApprover?: PcNotifyStep | null;
   decision: "approved" | "rejected";
 }): Promise<void> {
   const actor = await resolveActorId(actorId);
@@ -802,10 +857,12 @@ export async function notifyOnPcApproval({
     return;
   }
 
-  if (nextApproverId) {
-    if (nextApproverId === actor) return;
-    await sendNotification({
-      userId: nextApproverId,
+  if (nextApprover) {
+    const recipients = (await resolvePcStepRecipientIds(nextApprover)).filter(
+      (id) => id !== actor,
+    );
+    if (recipients.length === 0) return;
+    await sendNotifications(recipients, {
       actorId: actor,
       type: "pc_approved_step",
       title: `Persetujuan ${label} Petty Cash Dibutuhkan`,

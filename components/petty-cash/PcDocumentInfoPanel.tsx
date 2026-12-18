@@ -12,6 +12,7 @@
 // PettyCashBudget di type/index.ts), itu yang ditampilkan lewat
 // budgetName/budgetRemaining.
 
+import { PcStepApproverLabel } from "@/components/petty-cash/PcStepApproverLabel";
 import { Badge } from "@/components/ui/badge";
 import { RichContentView } from "@/components/rich-content-view";
 import { DiscussionAttachmentView } from "@/components/discussion-attachment-view";
@@ -222,10 +223,7 @@ export function PcDocumentInfoPanel({
                   fallbackClassName="text-[10px]"
                 />
                 <span className="min-w-0">
-                  {i + 1}. {app.nama}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    ({app.department})
-                  </span>
+                  {i + 1}. <PcStepApproverLabel step={app} />
                   <AdminApprovalNote step={app} />
                 </span>
                 <PcApprovalLevelBadge level={getPcApprovalLevel(approvals, i)} />

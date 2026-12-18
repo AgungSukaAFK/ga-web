@@ -3,7 +3,7 @@
 // "Budgeting" Petty Cash (GA/Admin only, tabel `petty_cash_budget` +
 // `petty_cash_budget_history`, lihat supabase/migrations/0004_petty_cash.sql (asal: petty_cash_budget_setup.sql) &
 // supabase/migrations/0004_petty_cash.sql (asal: petty_cash_budget_site_setup.sql) & supabase/migrations/0004_petty_cash.sql (asal: petty_cash_budget_company_setup.sql)) -
-// pool budget PER DEPARTEMEN + SITE + COMPANY, AUTO-terisi ke Pengajuan
+// pool budget per company yang mencakup SATU ATAU LEBIH departemen & site, AUTO-terisi ke Pengajuan
 // baru sesuai departemen & site & company requester (resolveAutoBudget,
 // mirip resolvePcAutoTemplate di services/pcApprovalTemplateService.ts -
 // cuma kuncinya tiga kolom di sini), approver Pengajuan boleh ganti.
@@ -94,13 +94,14 @@ export const fetchActiveBudgets = async (
 };
 
 /**
- * Budget aktif utk SATU kombinasi departemen+site+company - dipakai
+ * Budget aktif yang mencakup departemen+site+company requester - dipakai
  * auto-isi budget_id saat createPettyCashPengajuan
- * (services/pettyCashPengajuanService.ts). Cocok PERSIS department & site
- * & company sekaligus (bukan wildcard/fallback kalau site tidak cocok).
- * Null kalau belum ada budget aktif utk kombinasi itu (GA/Admin belum
- * setup) - TIDAK memblokir submit Pengajuan, cuma memblokir nanti pas
- * pembuatan sub-voucher (lihat komentar PettyCashSubVoucher, type/index.ts).
+ * (services/pettyCashPengajuanService.ts). Satu budget boleh mencakup
+ * beberapa departemen & site (kolom array `departments`/`sites`); cocok
+ * kalau departemen requester ada di `departments` DAN site-nya ada di
+ * `sites` - requester tanpa site cocok ke budget yang `sites`-nya kosong.
+ * Trigger DB check_petty_cash_budget_scope menjamin maksimal satu budget
+ * aktif per kombinasi. Null kalau belum ada (GA/Admin belum setup).
  */
 export const resolveAutoBudget = async (
   department: string,
@@ -110,15 +111,12 @@ export const resolveAutoBudget = async (
   let query = supabase
     .from("petty_cash_budget")
     .select("*")
-    .eq("department", department)
+    .contains("departments", [department])
     .eq("company_code", companyCode)
     .eq("is_active", true);
-  // `.eq("site", null)` tidak match NULL di Postgrest (perlu `.is`) - cabang
-  // ini menjaga requester yang belum punya site (`site` null di profile-nya)
-  // tetap bisa ke-match ke budget yang site-nya juga belum diisi.
-  query = site ? query.eq("site", site) : query.is("site", null);
+  query = site ? query.contains("sites", [site]) : query.eq("sites", "{}");
 
-  const { data, error } = await query.maybeSingle();
+  const { data, error } = await query.limit(1).maybeSingle();
 
   if (error) throw error;
   return data as unknown as PettyCashBudget | null;
@@ -178,8 +176,8 @@ export const fetchBudgetHistorySubVoucherRefs = async (
 export const createBudget = async (
   input: {
     name: string;
-    department: string;
-    site: string;
+    departments: string[];
+    sites: string[];
     company_code: string;
     initial_budget: number;
   },
@@ -189,8 +187,11 @@ export const createBudget = async (
     .from("petty_cash_budget")
     .insert({
       name: input.name,
-      department: input.department,
-      site: input.site,
+      // `department` NOT NULL - trigger DB menimpanya dgn gabungan
+      // `departments`, ini cuma supaya insert lolos constraint.
+      department: input.departments.join(", "),
+      departments: input.departments,
+      sites: input.sites,
       company_code: input.company_code,
       initial_budget: input.initial_budget,
       current_budget: input.initial_budget,
@@ -211,6 +212,42 @@ export const createBudget = async (
   });
 
   return newBudget as unknown as PettyCashBudget;
+};
+
+/**
+ * Ubah cakupan (departemen/site) budget - tidak mengubah dokumen yang sudah
+ * memakai budget ini, cuma auto-isi Pengajuan berikutnya. Dicatat ke
+ * riwayat budget dgn perubahan nominal 0.
+ */
+export const updateBudgetScope = async (
+  budget: Pick<PettyCashBudget, "id" | "departments" | "sites" | "current_budget">,
+  departments: string[],
+  sites: string[],
+  adminUserId: string,
+): Promise<void> => {
+  const same = (a: string[], b: string[]) =>
+    a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
+  if (same(budget.departments ?? [], departments) && same(budget.sites ?? [], sites))
+    return;
+
+  const { error } = await supabase
+    .from("petty_cash_budget")
+    .update({ departments, sites })
+    .eq("id", budget.id);
+  if (error) throw error;
+
+  const { error: historyError } = await supabase
+    .from("petty_cash_budget_history")
+    .insert({
+      budget_id: budget.id,
+      ref_type: "adjustment",
+      user_id: adminUserId,
+      change_amount: 0,
+      previous_budget: budget.current_budget,
+      new_budget: budget.current_budget,
+      description: `Cakupan diubah: departemen ${departments.join(", ")}; site ${sites.length ? sites.join(", ") : "tanpa site"}`,
+    });
+  if (historyError) throw historyError;
 };
 
 /** "Edit/Top-up" - GA/Admin ubah initial & current budget, wajib isi alasan. */

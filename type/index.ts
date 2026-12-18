@@ -1010,7 +1010,29 @@ export interface PcDocumentRevision {
 // resolvePcAutoTemplate di services/pcApprovalTemplateService.ts). Sengaja
 // didefinisikan ulang di sini (bukan import PcApprover dari service) supaya
 // layer type/ tidak balik bergantung ke services/.
+// Satu kandidat di step approval grup Petty Cash (lihat `alternatives` di
+// PettyCashPengajuanApprover). "department" = siapa pun ber-role approver/
+// admin (aktif) di departemen itu - `company_code` diisi saat dokumen dibuat
+// (stampPcApprovalPath, lib/pcApprovalFlow.ts) dari company dokumen, jadi di
+// template selalu kosong.
+export type PcApprovalCandidate =
+  | {
+      kind: "user";
+      userid: string;
+      nama: string;
+      department: string;
+      role: string;
+    }
+  | {
+      kind: "department";
+      department: string;
+      company_code?: string | null;
+    };
+
 export interface PettyCashPengajuanApprover {
+  // Step grup yang belum diproses: "" (belum ada orangnya). Begitu salah
+  // satu kandidat approve/reject, diisi dengan identitas pemrosesnya
+  // (userid/nama/department/role).
   userid: string;
   nama: string;
   department: string;
@@ -1022,6 +1044,10 @@ export interface PettyCashPengajuanApprover {
   processed_at?: string | null;
   // Lihat Approval.processed_by_admin.
   processed_by_admin?: ApprovalAdminActor | null;
+  // Step "grup" (ATAU): cukup SATU kandidat yang approve. Kosong/tidak ada =
+  // step biasa satu orang (`userid`). Dicek di DB oleh
+  // pc_step_is_for_user (0030_petty_cash_approval_group_budget_multi.sql).
+  alternatives?: PcApprovalCandidate[] | null;
 }
 
 export interface PettyCashPengajuan {
@@ -1421,6 +1447,13 @@ export interface PettyCashPembatalan {
 export interface PettyCashBudget {
   id: number;
   name: string;
+  // Cakupan budget (0030_petty_cash_approval_group_budget_multi.sql): boleh
+  // lebih dari satu departemen & site dalam satu company - requester cocok
+  // kalau departemennya ada di `departments` DAN site-nya ada di `sites`
+  // (`sites` kosong = requester tanpa site). `department`/`site` di bawah
+  // cuma teks gabungan yang diisi trigger DB (utk search/sort/tampilan).
+  departments: string[];
+  sites: string[];
   department: string;
   // Sama makna dengan `site` di PettyCashPengajuan dkk. (snapshot
   // profiles.lokasi) - auto-resolve (resolveAutoBudget) mencocokkan

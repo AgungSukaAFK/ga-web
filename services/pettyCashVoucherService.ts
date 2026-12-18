@@ -21,6 +21,11 @@
 // created_by/updated_by/created_at/updated_at di-set otomatis oleh trigger DB
 // dari auth.uid() (lihat supabase/migrations/0004_petty_cash.sql (asal: petty_cash_voucher_setup.sql)).
 
+import {
+  assertPcApprovalUpdated,
+  fetchMyPcTurnIds,
+  getPcApproverIdentity,
+} from "@/services/pcApproverService";
 import { createClient } from "@/lib/supabase/client";
 import {
   Attachment,
@@ -36,7 +41,7 @@ import { resolvePcAutoTemplate } from "@/services/pcApprovalTemplateService";
 import {
   advanceApproval,
   buildEditAndApproveUpdate,
-  isMyApprovalTurn,
+  stampPcApprovalPath,
   rejectApproval,
 } from "@/lib/pcApprovalFlow";
 import { generateRandomId } from "@/lib/utils";
@@ -341,7 +346,7 @@ export const createVoucherFromPengajuan = async (
       attachments: pengajuan.attachments,
       ...normalizePcPayment(payment),
       status: "In Approval",
-      approvals: template.approval_path,
+      approvals: stampPcApprovalPath(template.approval_path, pengajuan.company_code),
       discussions: [],
       revisions: [],
     };
@@ -392,7 +397,7 @@ export const createVoucherFromPengajuan = async (
       docType: "voucher",
       docId: created.id,
       kode: created.kode_voucher,
-      firstApproverId: created.approvals?.[0]?.userid,
+      firstApprover: created.approvals?.[0],
     });
     return created;
   }
@@ -402,27 +407,26 @@ export const createVoucherFromPengajuan = async (
 
 /**
  * Antrian approval Voucher milik `userId` - lihat komentar
- * fetchPengajuanApprovalQueue (pettyCashPengajuanService.ts) untuk kenapa
- * masih perlu difilter ulang pakai isMyApprovalTurn.
+ * fetchPengajuanApprovalQueue (pettyCashPengajuanService.ts).
  */
 export const fetchVoucherApprovalQueue = async (
-  userId: string,
+  _userId: string,
 ): Promise<PettyCashVoucher[]> => {
+  const ids = await fetchMyPcTurnIds("voucher");
+  if (ids.length === 0) return [];
+
   const { data, error } = await supabase
     .from("petty_cash_voucher")
     .select(
       "*, users_with_profiles:profiles!user_id(nama, email), petty_cash_pengajuan(kode_pengajuan, is_eskalasi), petty_cash_budget(name, current_budget)",
     )
     .eq("status", "In Approval")
-    .contains(
-      "approvals",
-      JSON.stringify([{ userid: userId, status: "pending" }]),
-    )
+    .in("id", ids)
     .order("created_at", { ascending: true });
 
   if (error) throw error;
   const rows = (data ?? []) as unknown as PettyCashVoucher[];
-  return rows.filter((row) => isMyApprovalTurn(row.approvals, userId));
+  return rows;
 };
 
 export const approveVoucherStep = async (
@@ -432,26 +436,30 @@ export const approveVoucherStep = async (
   >,
   userId: string,
 ): Promise<void> => {
-  const result = advanceApproval(voucher.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const result = advanceApproval(voucher.approvals, me);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_voucher")
     .update({
       status: result.isLastApprover ? "Approved" : "In Approval",
       approvals: result.approvals,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", voucher.id);
+    .eq("id", voucher.id)
+    .eq("approvals", JSON.stringify(voucher.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "voucher",
     docId: voucher.id,
     kode: voucher.kode_voucher,
     creatorId: voucher.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };
@@ -465,7 +473,8 @@ export const rejectVoucherStep = async (
   userName: string,
   reason: string,
 ): Promise<void> => {
-  const updatedApprovals = rejectApproval(voucher.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const updatedApprovals = rejectApproval(voucher.approvals, me);
   if (!updatedApprovals)
     throw new Error("Bukan giliran Anda untuk menolak dokumen ini.");
 
@@ -476,7 +485,7 @@ export const rejectVoucherStep = async (
     timestamp: new Date().toISOString(),
   };
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_voucher")
     .update({
       status: "Rejected",
@@ -484,9 +493,12 @@ export const rejectVoucherStep = async (
       discussions: [...(voucher.discussions || []), newDiscussion],
       updated_at: new Date().toISOString(),
     })
-    .eq("id", voucher.id);
+    .eq("id", voucher.id)
+    .eq("approvals", JSON.stringify(voucher.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "voucher",
@@ -535,9 +547,10 @@ export const editAndApproveVoucherStep = async (
   userName: string,
   edits: EditVoucherEdits,
 ): Promise<void> => {
+  const me = await getPcApproverIdentity(userId);
   const result = buildEditAndApproveUpdate(
     { ...voucher, payment: pickPcPayment(voucher) },
-    userId,
+    me,
     userName,
   );
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
@@ -549,7 +562,7 @@ export const editAndApproveVoucherStep = async (
 
   const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_voucher")
     .update({
       status: result.status,
@@ -564,16 +577,19 @@ export const editAndApproveVoucherStep = async (
       ...(edits.payment ? normalizePcPayment(edits.payment) : {}),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", voucher.id);
+    .eq("id", voucher.id)
+    .eq("approvals", JSON.stringify(voucher.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "voucher",
     docId: voucher.id,
     kode: voucher.kode_voucher,
     creatorId: voucher.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };

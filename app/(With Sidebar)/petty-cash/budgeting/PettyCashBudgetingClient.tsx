@@ -1,9 +1,9 @@
 // src/app/(With Sidebar)/petty-cash/budgeting/PettyCashBudgetingClient.tsx
 //
-// "Budgeting" Petty Cash (GA/Admin only) - kelola pool budget PER
-// DEPARTEMEN + SITE + PERUSAHAAN (GMI/GIS/LOURDES) yang AUTO-terisi ke
-// Input Pengajuan baru (lihat komentar PettyCashBudget di type/index.ts -
-// resolveAutoBudget cocokkan department & site & company SEKALIGUS).
+// "Budgeting" Petty Cash (GA/Admin only) - kelola pool budget per
+// PERUSAHAAN (GMI/GIS/LOURDES) yang mencakup satu atau lebih DEPARTEMEN &
+// SITE (dipilih lewat checkbox), AUTO-terisi ke Input Pengajuan baru (lihat
+// komentar PettyCashBudget di type/index.ts & resolveAutoBudget).
 // Pola & tampilannya SENGAJA dibuat identik dengan
 // app/(With Sidebar)/cost-center-management/CostCenterClient.tsx (cost
 // center milik MR/PO) supaya konsisten - search + pagination + filter
@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Combobox } from "@/components/combobox";
+import { CheckboxGroupField } from "@/components/checkbox-group-field";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,6 +66,7 @@ import {
   fetchBudgetHistorySubVoucherRefs,
   createBudget,
   updateBudgetAmount,
+  updateBudgetScope,
   setBudgetActiveStatus,
 } from "@/services/pettyCashBudgetService";
 import {
@@ -103,8 +104,8 @@ function BudgetDialog({
 }) {
   const isCreateMode = !budget;
   const [name, setName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [site, setSite] = useState("");
+  const [departments, setDepartments] = useState<string[]>([]);
+  const [sites, setSites] = useState<string[]>([]);
   const [companyCode, setCompanyCode] = useState("");
   const [initialBudget, setInitialBudget] = useState(0);
   const [newBudget, setNewBudget] = useState(0);
@@ -114,15 +115,15 @@ function BudgetDialog({
   useEffect(() => {
     if (budget) {
       setName(budget.name);
-      setDepartment(budget.department);
-      setSite(budget.site || "");
+      setDepartments(budget.departments ?? []);
+      setSites(budget.sites ?? []);
       setCompanyCode(budget.company_code || "");
       setInitialBudget(budget.initial_budget);
       setNewBudget(budget.current_budget);
     } else {
       setName("");
-      setDepartment("");
-      setSite("");
+      setDepartments([]);
+      setSites([]);
       setCompanyCode("");
       setInitialBudget(0);
       setNewBudget(0);
@@ -135,35 +136,51 @@ function BudgetDialog({
       toast.error("Sesi admin tidak ditemukan.");
       return;
     }
+    if (departments.length === 0) {
+      toast.error("Pilih minimal 1 departemen.");
+      return;
+    }
+    // Budget lama tanpa site (utk requester yang belum punya site) boleh
+    // tetap tanpa site; budget baru wajib pilih site.
+    if (sites.length === 0 && (isCreateMode || (budget?.sites ?? []).length > 0)) {
+      toast.error("Pilih minimal 1 site/lokasi.");
+      return;
+    }
     setLoading(true);
     try {
       if (budget) {
-        if (!reason.trim()) {
+        const amountChanged =
+          initialBudget !== budget.initial_budget ||
+          newBudget !== budget.current_budget;
+        if (amountChanged && !reason.trim()) {
           toast.error("Alasan penyesuaian budget wajib diisi.");
           setLoading(false);
           return;
         }
-        await updateBudgetAmount(
-          budget.id,
-          initialBudget,
-          newBudget,
-          adminUser.id,
-          reason,
-        );
+        // Cakupan dulu: kalau beririsan dgn budget lain, trigger DB menolak
+        // sebelum nominal ikut berubah.
+        await updateBudgetScope(budget, departments, sites, adminUser.id);
+        if (amountChanged) {
+          await updateBudgetAmount(
+            budget.id,
+            initialBudget,
+            newBudget,
+            adminUser.id,
+            reason,
+          );
+        }
         toast.success(`Budget "${budget.name}" berhasil diperbarui.`);
       } else {
-        if (!name.trim() || !department || !site || !companyCode) {
-          toast.error(
-            "Nama, Departemen, Site/Lokasi, dan Perusahaan wajib diisi.",
-          );
+        if (!name.trim() || !companyCode) {
+          toast.error("Nama dan Perusahaan wajib diisi.");
           setLoading(false);
           return;
         }
         await createBudget(
           {
             name: name.trim(),
-            department,
-            site,
+            departments,
+            sites,
             company_code: companyCode,
             initial_budget: initialBudget,
           },
@@ -182,7 +199,7 @@ function BudgetDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isCreateMode ? "Buat Budget Baru" : `Edit/Top-up: ${budget?.name}`}
@@ -199,28 +216,23 @@ function BudgetDialog({
               placeholder="Ex: Budget GA Bulanan"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Departemen</Label>
-              <Combobox
-                data={dataDepartment}
-                onChange={setDepartment}
-                defaultValue={department}
-                placeholder="Cari departemen..."
-                disabled={!isCreateMode}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Site/Lokasi</Label>
-              <Combobox
-                data={dataLokasi}
-                onChange={setSite}
-                defaultValue={site}
-                placeholder="Cari site/lokasi..."
-                disabled={!isCreateMode}
-              />
-            </div>
-          </div>
+          <CheckboxGroupField
+            label="Departemen"
+            options={dataDepartment}
+            value={departments}
+            onChange={setDepartments}
+          />
+          <CheckboxGroupField
+            label="Site/Lokasi"
+            options={dataLokasi}
+            value={sites}
+            onChange={setSites}
+            hint={
+              !isCreateMode && sites.length === 0
+                ? "Budget ini untuk requester yang belum punya site."
+                : undefined
+            }
+          />
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Perusahaan</Label>
@@ -251,15 +263,20 @@ function BudgetDialog({
               />
             </div>
           </div>
-          {isCreateMode && (
-            <p className="text-xs text-muted-foreground">
-              Kombinasi Departemen + Site + Perusahaan ini akan otomatis
-              dipasangkan ke Pengajuan dari requester yang sama.
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            Pengajuan dari requester yang departemen DAN site-nya tercentang
+            di sini (dan perusahaannya sama) otomatis memakai budget ini.
+            Satu kombinasi departemen + site hanya boleh dipakai satu budget
+            aktif.
+          </p>
           {!isCreateMode && (
             <div className="space-y-2">
-              <Label htmlFor="reason">Alasan Update</Label>
+              <Label htmlFor="reason">
+                Alasan Update{" "}
+                <span className="font-normal text-muted-foreground">
+                  (wajib kalau nominal diubah)
+                </span>
+              </Label>
               <Textarea
                 id="reason"
                 value={reason}
@@ -287,6 +304,34 @@ function BudgetDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Daftar departemen/site budget - ringkas: 3 pertama + "+N lagi".
+function ScopeChips({
+  values,
+  empty = "-",
+}: {
+  values: string[] | null | undefined;
+  empty?: string;
+}) {
+  const list = values ?? [];
+  if (list.length === 0)
+    return <span className="text-muted-foreground">{empty}</span>;
+  const shown = list.slice(0, 3);
+  return (
+    <div className="flex flex-wrap gap-1" title={list.join(", ")}>
+      {shown.map((v) => (
+        <Badge key={v} variant="outline" className="font-normal">
+          {v}
+        </Badge>
+      ))}
+      {list.length > shown.length && (
+        <Badge variant="secondary" className="font-normal">
+          +{list.length - shown.length} lagi
+        </Badge>
+      )}
+    </div>
   );
 }
 
@@ -383,8 +428,8 @@ function HistoryDialog({
       sourceKey={budget?.id ?? null}
       load={() => (budget ? loadPcBudgetHistory(budget.id) : Promise.resolve([]))}
       meta={[
-        { label: "Departemen", value: budget?.department },
-        { label: "Site", value: budget?.site },
+        { label: "Departemen", value: budget?.departments?.join(", ") },
+        { label: "Site", value: budget?.sites?.join(", ") || "Tanpa site" },
         { label: "Perusahaan", value: budget?.company_code },
       ]}
       isActive={budget?.is_active}
@@ -613,7 +658,7 @@ export function PettyCashBudgetingClientContent() {
     <>
       <Content
         title="Budgeting Petty Cash"
-        description="Kelola budget per departemen, site, dan perusahaan - otomatis diterapkan ke Input Pengajuan baru sesuai requester."
+        description="Kelola budget per perusahaan untuk satu atau beberapa departemen & site - otomatis diterapkan ke Input Pengajuan baru sesuai requester."
         cardAction={
           <Button onClick={handleOpenNew}>
             <Plus className="mr-2 h-4 w-4" /> Tambah Budget
@@ -735,11 +780,11 @@ export function PettyCashBudgetingClientContent() {
                     <TableCell className={cn("font-medium", dimClass)}>
                       {item.name}
                     </TableCell>
-                    <TableCell className={dimClass}>
-                      {item.department}
+                    <TableCell className={cn("max-w-[260px]", dimClass)}>
+                      <ScopeChips values={item.departments} />
                     </TableCell>
-                    <TableCell className={cn("text-sm", dimClass)}>
-                      {item.site || "-"}
+                    <TableCell className={cn("max-w-[260px] text-sm", dimClass)}>
+                      <ScopeChips values={item.sites} empty="Tanpa site" />
                     </TableCell>
                     <TableCell className={dimClass}>
                       <Badge variant="outline">
@@ -781,7 +826,7 @@ export function PettyCashBudgetingClientContent() {
                                 : `Nonaktifkan Budget: ${item.name}`,
                               description: isInactive
                                 ? `Aktifkan kembali Budget "${item.name}"?`
-                                : `Nonaktifkan Budget "${item.name}"? Budget ini tidak akan lagi otomatis dipasangkan ke Pengajuan baru dari kombinasi departemen+site+perusahaan ini.`,
+                                : `Nonaktifkan Budget "${item.name}"? Budget ini tidak akan lagi otomatis dipasangkan ke Pengajuan baru dari departemen & site yang dicakupnya.`,
                               confirmText: isInactive ? "Aktifkan" : "Nonaktifkan",
                               cancelText: "Batal",
                               onConfirm: () => handleToggleActive(item),

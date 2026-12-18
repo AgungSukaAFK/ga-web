@@ -121,6 +121,8 @@ function VoucherDetailContent({ id }: { id: string }) {
     isAdmin: boolean;
     role: string | null;
     department: string | null;
+    company: string | null;
+    is_active: boolean | null;
   } | null>(null);
   const [processing, setProcessing] = useState(false);
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
@@ -149,7 +151,7 @@ function VoucherDetailContent({ id }: { id: string }) {
       if (!user) return;
       const { data: profile } = await supabase
         .from("profiles")
-        .select("nama, role, department")
+        .select("nama, role, department, company, is_active")
         .eq("id", user.id)
         .single();
       setViewer({
@@ -158,6 +160,8 @@ function VoucherDetailContent({ id }: { id: string }) {
         isAdmin: profile?.role === "admin",
         role: profile?.role ?? null,
         department: profile?.department ?? null,
+        company: profile?.company ?? null,
+        is_active: profile?.is_active ?? null,
       });
     };
     loadViewer();
@@ -317,7 +321,7 @@ function VoucherDetailContent({ id }: { id: string }) {
     PC_VOUCHER_STATUS_COLORS[doc.status] || PC_VOUCHER_STATUS_COLOR_DEFAULT;
   const isMyTurn =
     doc.status === "In Approval" && viewer
-      ? isMyApprovalTurn(doc.approvals, viewer.id)
+      ? isMyApprovalTurn(doc.approvals, viewer)
       : false;
   const canChangePayment =
     (doc.status === "In Approval" || doc.status === "Approved") &&

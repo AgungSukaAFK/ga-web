@@ -3,7 +3,7 @@
 // Angka badge menu Petty Cash di sidebar (components/app-sidebar.tsx, lewat
 // hooks/use-pc-badge.ts):
 //  - approvals: dokumen yang SEDANG giliran user login approve (Pengajuan/
-//    Voucher/Deklarasi, isMyApprovalTurn) + antrian Finance (tarikan menunggu
+//    Voucher/Deklarasi, RPC pc_my_turn_doc_ids) + antrian Finance (tarikan menunggu
 //    dibayar, pengembalian menunggu konfirmasi, & permintaan pembatalan)
 //    kalau dia Finance approver atau admin - sama dgn isi halaman Approval
 //    Petty Cash.
@@ -14,7 +14,7 @@
 // sidebar, bukan cuma di halaman Petty Cash.
 
 import { createClient } from "@/lib/supabase/client";
-import { isMyApprovalTurn, PcApprovalStep } from "@/lib/pcApprovalFlow";
+import { fetchMyPcTurnIds, PcTurnDocType } from "@/services/pcApproverService";
 import { buildActionItems } from "@/services/pettyCashDashboardService";
 import { isPcFinanceApprover } from "@/lib/constants/departments";
 import { PettyCashPengajuanWithChain } from "@/type";
@@ -32,24 +32,10 @@ export interface PcBadgeProfile {
   company: string | null;
 }
 
-const countMyApprovalTurns = async (
-  table: "petty_cash_pengajuan" | "petty_cash_voucher" | "petty_cash_deklarasi",
-  userId: string,
-): Promise<number> => {
-  const { data, error } = await supabase
-    .from(table)
-    .select("approvals")
-    .eq("status", "In Approval")
-    .contains(
-      "approvals",
-      JSON.stringify([{ userid: userId, status: "pending" }]),
-    );
-
-  if (error) throw error;
-  return ((data ?? []) as { approvals: PcApprovalStep[] }[]).filter((row) =>
-    isMyApprovalTurn(row.approvals, userId),
-  ).length;
-};
+// Dokumen "In Approval" yang sedang giliran user login, termasuk step grup
+// by departemen / alternatif (RPC pc_my_turn_doc_ids).
+const countMyApprovalTurns = async (docType: PcTurnDocType): Promise<number> =>
+  (await fetchMyPcTurnIds(docType)).length;
 
 // Batas company sama dgn fetchSubVoucherPaymentQueue/fetchPengembalianQueue
 // (Finance company sendiri, LOURDES lihat semua).
@@ -125,9 +111,9 @@ export const fetchPcBadgeCounts = async (
     pembatalan,
     myActions,
   ] = await Promise.all([
-      countMyApprovalTurns("petty_cash_pengajuan", userId),
-      countMyApprovalTurns("petty_cash_voucher", userId),
-      countMyApprovalTurns("petty_cash_deklarasi", userId),
+      countMyApprovalTurns("pengajuan"),
+      countMyApprovalTurns("voucher"),
+      countMyApprovalTurns("deklarasi"),
       isFinanceApprover
         ? countFinanceQueue(
             "petty_cash_sub_voucher",

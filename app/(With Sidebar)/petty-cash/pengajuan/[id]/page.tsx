@@ -98,6 +98,11 @@ function PengajuanDetailContent({ id }: { id: string }) {
     id: string;
     nama: string;
     isAdmin: boolean;
+    // Dipakai mencocokkan step approval by departemen (isMyApprovalTurn).
+    role: string | null;
+    department: string | null;
+    company: string | null;
+    is_active: boolean | null;
   } | null>(null);
   const [processing, setProcessing] = useState(false);
 
@@ -125,13 +130,17 @@ function PengajuanDetailContent({ id }: { id: string }) {
       if (!user) return;
       const { data: profile } = await supabase
         .from("profiles")
-        .select("nama, role")
+        .select("nama, role, department, company, is_active")
         .eq("id", user.id)
         .single();
       setViewer({
         id: user.id,
         nama: profile?.nama || user.email || "Unknown User",
         isAdmin: profile?.role === "admin",
+        role: profile?.role ?? null,
+        department: profile?.department ?? null,
+        company: profile?.company ?? null,
+        is_active: profile?.is_active ?? null,
       });
     };
     loadViewer();
@@ -283,7 +292,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
     PC_PENGAJUAN_STATUS_COLORS[doc.status] || PC_PENGAJUAN_STATUS_COLOR_DEFAULT;
   const isMyTurn =
     doc.status === "In Approval" && viewer
-      ? isMyApprovalTurn(doc.approvals, viewer.id)
+      ? isMyApprovalTurn(doc.approvals, viewer)
       : false;
   const isOwner = viewer?.id === doc.user_id;
   // Pengajuan yang ditolak bisa diajukan ulang pemiliknya sbg Pengajuan baru

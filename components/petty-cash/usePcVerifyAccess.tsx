@@ -21,13 +21,18 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import {
+  getMyPendingApprovalIndex,
+  isPcStepForUser,
+  PcApprovalStep,
+} from "@/lib/pcApprovalFlow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ExternalLink, Loader2, ShieldX } from "lucide-react";
 
 export interface PcVerifySubject {
   user_id: string;
-  approvals?: { userid: string; status: string }[] | null;
+  approvals?: PcApprovalStep[] | null;
   // User lain yang ikut terlibat di dokumen ini (mis. paid_by Sub-Voucher).
   relatedUserIds?: (string | null | undefined)[];
 }
@@ -83,14 +88,25 @@ export function usePcVerifyAccess({
       }
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role, department")
+        .select("role, department, company, is_active")
         .eq("id", user.id)
         .maybeSingle();
       if (cancelled) return;
 
       const role: string | null = profile?.role ?? null;
       const approvals = doc.approvals ?? [];
-      const myStep = approvals.find((a) => a.userid === user.id);
+      const me = {
+        id: user.id,
+        role,
+        department: profile?.department ?? null,
+        company: profile?.company ?? null,
+        is_active: profile?.is_active ?? null,
+      };
+      // Step yang sedang menunggu viewer (termasuk step grup by departemen/
+      // alternatif), kalau tidak ada: step mana pun yang mencantumkan dia.
+      const myStep =
+        approvals[getMyPendingApprovalIndex(approvals, me)] ??
+        approvals.find((a) => isPcStepForUser(a, me));
       const isRejected = approvals.some((a) => a.status === "rejected");
       const isCreator = doc.user_id === user.id;
       const isRelated = (doc.relatedUserIds ?? []).includes(user.id);

@@ -6,6 +6,11 @@
 // Finance, tampilan detail, dan Excel - supaya label & aturannya sama di
 // semua tempat.
 
+import {
+  isOnPcApprovalPath,
+  PcApprovalStep,
+  PcApproverIdentity,
+} from "@/lib/pcApprovalFlow";
 import { PcPaymentInfo, PcPaymentMethod } from "@/type";
 import { PC_PAYMENT_METHOD_OPTIONS } from "@/type/enum";
 import {
@@ -110,11 +115,11 @@ export const resolveSubVoucherPayment = (sv: {
  * (supabase/migrations/0015_petty_cash_revisi.sql).
  */
 export const canManageVoucherPayment = (
-  viewer: { id: string; role?: string | null; department?: string | null } | null,
-  approvals: { userid: string }[] | null | undefined,
+  viewer: PcApproverIdentity | null,
+  approvals: PcApprovalStep[] | null | undefined,
 ): boolean =>
   !!viewer &&
   (viewer.role === "admin" ||
     isGADepartment(viewer.department) ||
     isFinanceDepartment(viewer.department) ||
-    (approvals ?? []).some((a) => a.userid === viewer.id));
+    isOnPcApprovalPath(approvals, viewer));

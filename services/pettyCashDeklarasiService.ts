@@ -18,6 +18,11 @@
 // created_by/updated_by/created_at/updated_at di-set otomatis oleh trigger DB
 // dari auth.uid() (lihat supabase/migrations/0004_petty_cash.sql (asal: petty_cash_deklarasi_setup.sql)).
 
+import {
+  assertPcApprovalUpdated,
+  fetchMyPcTurnIds,
+  getPcApproverIdentity,
+} from "@/services/pcApproverService";
 import { createClient } from "@/lib/supabase/client";
 import {
   Attachment,
@@ -29,7 +34,7 @@ import { resolvePcAutoTemplate } from "@/services/pcApprovalTemplateService";
 import {
   advanceApproval,
   buildEditAndApproveUpdate,
-  isMyApprovalTurn,
+  stampPcApprovalPath,
   rejectApproval,
   hasFinanceApprover,
 } from "@/lib/pcApprovalFlow";
@@ -307,7 +312,7 @@ export const createDeklarasiFromSubVoucher = async (
       total_amount: payload.total_amount,
       attachments: payload.attachments,
       status: "In Approval",
-      approvals: template.approval_path,
+      approvals: stampPcApprovalPath(template.approval_path, payload.company_code),
       discussions: [],
       revisions: [],
     };
@@ -358,7 +363,7 @@ export const createDeklarasiFromSubVoucher = async (
       docType: "deklarasi",
       docId: created.id,
       kode: created.kode_deklarasi,
-      firstApproverId: created.approvals?.[0]?.userid,
+      firstApprover: created.approvals?.[0],
     });
     return created;
   }
@@ -368,27 +373,26 @@ export const createDeklarasiFromSubVoucher = async (
 
 /**
  * Antrian approval Deklarasi milik `userId` - lihat komentar
- * fetchPengajuanApprovalQueue (pettyCashPengajuanService.ts) untuk kenapa
- * masih perlu difilter ulang pakai isMyApprovalTurn.
+ * fetchPengajuanApprovalQueue (pettyCashPengajuanService.ts).
  */
 export const fetchDeklarasiApprovalQueue = async (
-  userId: string,
+  _userId: string,
 ): Promise<PettyCashDeklarasi[]> => {
+  const ids = await fetchMyPcTurnIds("deklarasi");
+  if (ids.length === 0) return [];
+
   const { data, error } = await supabase
     .from("petty_cash_deklarasi")
     .select(
       `*, users_with_profiles:profiles!user_id(nama, email), ${VOUCHER_WITH_PENGAJUAN}`,
     )
     .eq("status", "In Approval")
-    .contains(
-      "approvals",
-      JSON.stringify([{ userid: userId, status: "pending" }]),
-    )
+    .in("id", ids)
     .order("created_at", { ascending: true });
 
   if (error) throw error;
   const rows = (data ?? []) as unknown as PettyCashDeklarasi[];
-  return rows.filter((row) => isMyApprovalTurn(row.approvals, userId));
+  return rows;
 };
 
 export const approveDeklarasiStep = async (
@@ -398,26 +402,30 @@ export const approveDeklarasiStep = async (
   >,
   userId: string,
 ): Promise<void> => {
-  const result = advanceApproval(deklarasi.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const result = advanceApproval(deklarasi.approvals, me);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_deklarasi")
     .update({
       status: result.isLastApprover ? "Approved" : "In Approval",
       approvals: result.approvals,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", deklarasi.id);
+    .eq("id", deklarasi.id)
+    .eq("approvals", JSON.stringify(deklarasi.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "deklarasi",
     docId: deklarasi.id,
     kode: deklarasi.kode_deklarasi,
     creatorId: deklarasi.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };
@@ -431,7 +439,8 @@ export const rejectDeklarasiStep = async (
   userName: string,
   reason: string,
 ): Promise<void> => {
-  const updatedApprovals = rejectApproval(deklarasi.approvals, userId);
+  const me = await getPcApproverIdentity(userId);
+  const updatedApprovals = rejectApproval(deklarasi.approvals, me);
   if (!updatedApprovals)
     throw new Error("Bukan giliran Anda untuk menolak dokumen ini.");
 
@@ -442,7 +451,7 @@ export const rejectDeklarasiStep = async (
     timestamp: new Date().toISOString(),
   };
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_deklarasi")
     .update({
       status: "Rejected",
@@ -450,9 +459,12 @@ export const rejectDeklarasiStep = async (
       discussions: [...(deklarasi.discussions || []), newDiscussion],
       updated_at: new Date().toISOString(),
     })
-    .eq("id", deklarasi.id);
+    .eq("id", deklarasi.id)
+    .eq("approvals", JSON.stringify(deklarasi.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "deklarasi",
@@ -494,12 +506,13 @@ export const editAndApproveDeklarasiStep = async (
   userName: string,
   edits: EditDeklarasiEdits,
 ): Promise<void> => {
-  const result = buildEditAndApproveUpdate(deklarasi, userId, userName);
+  const me = await getPcApproverIdentity(userId);
+  const result = buildEditAndApproveUpdate(deklarasi, me, userName);
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
   const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("petty_cash_deklarasi")
     .update({
       status: result.status,
@@ -511,16 +524,19 @@ export const editAndApproveDeklarasiStep = async (
       total_amount: totalAmount,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", deklarasi.id);
+    .eq("id", deklarasi.id)
+    .eq("approvals", JSON.stringify(deklarasi.approvals))
+    .select("id");
 
   if (error) throw error;
+  assertPcApprovalUpdated(updated);
   notifyOnPcApproval({
     actorId: userId,
     docType: "deklarasi",
     docId: deklarasi.id,
     kode: deklarasi.kode_deklarasi,
     creatorId: deklarasi.user_id,
-    nextApproverId: result.nextApprover?.userid,
+    nextApprover: result.nextApprover,
     decision: "approved",
   });
 };

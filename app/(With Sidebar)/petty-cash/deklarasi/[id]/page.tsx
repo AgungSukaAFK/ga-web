@@ -83,6 +83,11 @@ function DeklarasiDetailContent({ id }: { id: string }) {
     id: string;
     nama: string;
     isAdmin: boolean;
+    // Dipakai mencocokkan step approval by departemen (isMyApprovalTurn).
+    role: string | null;
+    department: string | null;
+    company: string | null;
+    is_active: boolean | null;
   } | null>(null);
   const [processing, setProcessing] = useState(false);
 
@@ -110,13 +115,17 @@ function DeklarasiDetailContent({ id }: { id: string }) {
       if (!user) return;
       const { data: profile } = await supabase
         .from("profiles")
-        .select("nama, role")
+        .select("nama, role, department, company, is_active")
         .eq("id", user.id)
         .single();
       setViewer({
         id: user.id,
         nama: profile?.nama || user.email || "Unknown User",
         isAdmin: profile?.role === "admin",
+        role: profile?.role ?? null,
+        department: profile?.department ?? null,
+        company: profile?.company ?? null,
+        is_active: profile?.is_active ?? null,
       });
     };
     loadViewer();
@@ -264,7 +273,7 @@ function DeklarasiDetailContent({ id }: { id: string }) {
 
   const statusColor =
     PC_DEKLARASI_STATUS_COLORS[doc.status] || PC_DEKLARASI_STATUS_COLOR_DEFAULT;
-  const isMyTurn = viewer ? isMyApprovalTurn(doc.approvals, viewer.id) : false;
+  const isMyTurn = viewer ? isMyApprovalTurn(doc.approvals, viewer) : false;
 
   return (
     <>

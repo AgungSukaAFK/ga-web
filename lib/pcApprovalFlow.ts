@@ -16,14 +16,16 @@
 // approver mulai pending) - jadi urutan tetap wajib dicek di app lewat fungsi
 // di sini sebelum mengizinkan approve/reject.
 
-import { PcApprovalLevel, PcPaymentInfo } from "@/type";
+import { PcApprovalCandidate, PcApprovalLevel, PcPaymentInfo } from "@/type";
 import { PC_APPROVAL_LEVEL_OPTIONS } from "@/type/enum";
 import { FINANCE_DEPARTMENT } from "@/lib/constants/departments";
 
 /**
  * Jalur approval memuat minimal 1 approver departemen Finance - WAJIB utk
  * Template "Approval Deklarasi" (lihat check_pc_approval_template_finance,
- * supabase/migrations/0015_petty_cash_revisi.sql).
+ * supabase/migrations/0015_petty_cash_revisi.sql). Step grup dihitung
+ * Finance hanya kalau SEMUA kandidatnya Finance - `department` step grup
+ * diisi departemen bersama kandidatnya (buildPcStep), jadi cukup cek itu.
  */
 export const hasFinanceApprover = (
   approvals: { department?: string | null }[] | null | undefined,
@@ -32,9 +34,193 @@ export const hasFinanceApprover = (
 
 export interface PcApprovalStep {
   userid: string;
+  nama?: string;
+  department?: string;
+  role?: string;
   status: "pending" | "approved" | "rejected";
   processed_at?: string | null;
+  alternatives?: PcApprovalCandidate[] | null;
 }
+
+// ==========================================
+// STEP GRUP (approval by departemen + approver alternatif)
+// ==========================================
+// Satu step boleh berisi beberapa kandidat (user dan/atau departemen) dengan
+// logika ATAU - cukup satu yang approve. Step lama (tanpa `alternatives`)
+// tetap step satu orang biasa. Aturan "siapa boleh mengambil" HARUS sama
+// dengan pc_step_is_for_user di DB
+// (supabase/migrations/0030_petty_cash_approval_group_budget_multi.sql).
+
+/** Identitas user yang mau approve - cukup `id` utk step satu orang. */
+export interface PcApproverIdentity {
+  id: string;
+  nama?: string | null;
+  department?: string | null;
+  role?: string | null;
+  company?: string | null;
+  is_active?: boolean | null;
+}
+
+type ApproverLike = string | PcApproverIdentity;
+const toIdentity = (who: ApproverLike): PcApproverIdentity =>
+  typeof who === "string" ? { id: who } : who;
+
+/** Role yang boleh mengambil approval step by departemen. */
+export const PC_DEPARTMENT_APPROVER_ROLES = ["approver", "admin"];
+
+export const isPcGroupStep = (step: {
+  alternatives?: PcApprovalCandidate[] | null;
+}): boolean => (step.alternatives?.length ?? 0) > 0;
+
+/** Kandidat sebuah step - step lama satu orang jadi satu kandidat user. */
+export const getPcStepCandidates = (step: {
+  userid: string;
+  nama?: string;
+  department?: string;
+  role?: string;
+  alternatives?: PcApprovalCandidate[] | null;
+}): PcApprovalCandidate[] =>
+  isPcGroupStep(step)
+    ? (step.alternatives as PcApprovalCandidate[])
+    : step.userid
+      ? [
+          {
+            kind: "user",
+            userid: step.userid,
+            nama: step.nama ?? "",
+            department: step.department ?? "",
+            role: step.role ?? "",
+          },
+        ]
+      : [];
+
+export const candidateKey = (c: PcApprovalCandidate): string =>
+  c.kind === "user" ? `user:${c.userid}` : `department:${c.department}`;
+
+export const describePcCandidate = (c: PcApprovalCandidate): string =>
+  c.kind === "user" ? c.nama || "(tanpa nama)" : `Dept. ${c.department}`;
+
+/** Label kandidat step grup, mis. "Dept. Finance / Budi". */
+export const describePcCandidates = (
+  candidates: PcApprovalCandidate[],
+): string => candidates.map(describePcCandidate).join(" / ");
+
+/**
+ * Bentuk satu step dari daftar kandidat. Tepat satu kandidat user = step
+ * lama biasa (tanpa `alternatives`) supaya kompatibel dgn semua tampilan.
+ * Step grup: `userid` kosong, `nama` = label kandidat, `department` =
+ * departemen bersama semua kandidat (kosong kalau campuran - lihat
+ * hasFinanceApprover).
+ */
+export const buildPcStep = (
+  candidates: PcApprovalCandidate[],
+  level: PcApprovalLevel | null | undefined,
+): {
+  userid: string;
+  nama: string;
+  department: string;
+  role: string;
+  level: PcApprovalLevel | null;
+  status: "pending";
+  alternatives?: PcApprovalCandidate[];
+} => {
+  if (candidates.length === 1 && candidates[0].kind === "user") {
+    const c = candidates[0];
+    return {
+      userid: c.userid,
+      nama: c.nama,
+      department: c.department,
+      role: c.role,
+      level: level ?? null,
+      status: "pending",
+    };
+  }
+  const depts = [...new Set(candidates.map((c) => c.department))];
+  return {
+    userid: "",
+    nama: describePcCandidates(candidates),
+    department: depts.length === 1 ? depts[0] : "",
+    role: "",
+    level: level ?? null,
+    status: "pending",
+    alternatives: candidates,
+  };
+};
+
+/**
+ * Salin approval_path template ke dokumen baru: kandidat departemen dikunci
+ * ke company dokumen (approver dept hanya dari perusahaan yang sama).
+ */
+export const stampPcApprovalPath = <T extends PcApprovalStep>(
+  path: T[],
+  companyCode: string | null | undefined,
+): T[] =>
+  path.map((step) =>
+    isPcGroupStep(step)
+      ? {
+          ...step,
+          alternatives: step.alternatives!.map((c) =>
+            c.kind === "department"
+              ? { ...c, company_code: companyCode ?? null }
+              : c,
+          ),
+        }
+      : step,
+  );
+
+const candidateMatches = (
+  c: PcApprovalCandidate,
+  me: PcApproverIdentity,
+): boolean => {
+  if (c.kind === "user") return c.userid === me.id;
+  return (
+    !!me.department &&
+    me.department === c.department &&
+    PC_DEPARTMENT_APPROVER_ROLES.includes(me.role ?? "") &&
+    me.is_active !== false &&
+    (!c.company_code || c.company_code === me.company)
+  );
+};
+
+/**
+ * Apakah `who` tercantum di step ini (sebagai orangnya, atau salah satu
+ * kandidat grup). Kandidat departemen hanya bisa dicocokkan kalau `who`
+ * berupa identitas lengkap (department/role/company).
+ */
+export const isPcStepForUser = (
+  step: Pick<PcApprovalStep, "userid" | "alternatives">,
+  who: ApproverLike,
+): boolean => {
+  const me = toIdentity(who);
+  if (!me.id) return false;
+  if (step.userid && step.userid === me.id) return true;
+  return (step.alternatives ?? []).some((c) => candidateMatches(c, me));
+};
+
+/** `who` tercantum di salah satu step jalur approval ini (status apa pun). */
+export const isOnPcApprovalPath = (
+  approvals: Pick<PcApprovalStep, "userid" | "alternatives">[] | null | undefined,
+  who: ApproverLike,
+): boolean => (approvals ?? []).some((s) => isPcStepForUser(s, who));
+
+/** Isi identitas pemroses ke step (step grup: userid/nama/dept/role). */
+const stampProcessor = <T extends PcApprovalStep>(
+  step: T,
+  me: PcApproverIdentity,
+  status: "approved" | "rejected",
+): T => ({
+  ...step,
+  ...(isPcGroupStep(step)
+    ? {
+        userid: me.id,
+        nama: me.nama ?? step.nama ?? "",
+        department: me.department ?? step.department ?? "",
+        role: me.role ?? step.role ?? "",
+      }
+    : {}),
+  status,
+  processed_at: new Date().toISOString(),
+});
 
 /**
  * Level approver ke-`index` (lihat PcApprovalLevel, type/index.ts). Jalur
@@ -68,24 +254,28 @@ export const findPcLevelOrderError = (
   return -1;
 };
 
-/** Index step approval milik `userId` yang statusnya masih pending, -1 kalau tidak ada. */
+/**
+ * Index step approval milik `who` yang statusnya masih pending, -1 kalau
+ * tidak ada. Kirim identitas lengkap (bukan cuma id) supaya step by
+ * departemen ikut terhitung.
+ */
 export const getMyPendingApprovalIndex = <T extends PcApprovalStep>(
   approvals: T[] | null | undefined,
-  userId: string,
+  who: ApproverLike,
 ): number =>
   (approvals ?? []).findIndex(
-    (a) => a.userid === userId && a.status === "pending",
+    (a) => a.status === "pending" && isPcStepForUser(a, who),
   );
 
 /**
- * Apakah sekarang giliran `userId` approve/reject - step-nya pending DAN
+ * Apakah sekarang giliran `who` approve/reject - step-nya pending DAN
  * semua step sebelumnya sudah approved.
  */
 export const isMyApprovalTurn = <T extends PcApprovalStep>(
   approvals: T[] | null | undefined,
-  userId: string,
+  who: ApproverLike,
 ): boolean => {
-  const myIndex = getMyPendingApprovalIndex(approvals, userId);
+  const myIndex = getMyPendingApprovalIndex(approvals, who);
   if (myIndex === -1) return false;
   return (approvals ?? [])
     .slice(0, myIndex)
@@ -105,17 +295,17 @@ export interface AdvanceApprovalResult<T extends PcApprovalStep> {
  */
 export const advanceApproval = <T extends PcApprovalStep>(
   approvals: T[],
-  userId: string,
+  who: ApproverLike,
 ): AdvanceApprovalResult<T> | null => {
-  const myIndex = getMyPendingApprovalIndex(approvals, userId);
-  if (myIndex === -1 || !isMyApprovalTurn(approvals, userId)) return null;
+  const myIndex = getMyPendingApprovalIndex(approvals, who);
+  if (myIndex === -1 || !isMyApprovalTurn(approvals, who)) return null;
 
   const updated = [...approvals];
-  updated[myIndex] = {
-    ...updated[myIndex],
-    status: "approved",
-    processed_at: new Date().toISOString(),
-  };
+  updated[myIndex] = stampProcessor(
+    updated[myIndex],
+    toIdentity(who),
+    "approved",
+  );
 
   const isLastApprover = myIndex === updated.length - 1;
   return {
@@ -131,17 +321,17 @@ export const advanceApproval = <T extends PcApprovalStep>(
  */
 export const rejectApproval = <T extends PcApprovalStep>(
   approvals: T[],
-  userId: string,
+  who: ApproverLike,
 ): T[] | null => {
-  const myIndex = getMyPendingApprovalIndex(approvals, userId);
-  if (myIndex === -1 || !isMyApprovalTurn(approvals, userId)) return null;
+  const myIndex = getMyPendingApprovalIndex(approvals, who);
+  if (myIndex === -1 || !isMyApprovalTurn(approvals, who)) return null;
 
   const updated = [...approvals];
-  updated[myIndex] = {
-    ...updated[myIndex],
-    status: "rejected",
-    processed_at: new Date().toISOString(),
-  };
+  updated[myIndex] = stampProcessor(
+    updated[myIndex],
+    toIdentity(who),
+    "rejected",
+  );
   return updated;
 };
 
@@ -204,14 +394,14 @@ export const buildEditAndApproveUpdate = <
     TItem,
     TAttachment
   >,
-  userId: string,
+  who: ApproverLike,
   userName: string,
 ): EditAndApproveResult<T, TItem, TAttachment> | null => {
-  const advanced = advanceApproval(current.approvals, userId);
+  const advanced = advanceApproval(current.approvals, who);
   if (!advanced) return null;
 
   const previousVersion: PcRevisionEntry<TItem, TAttachment> = {
-    revised_by: userId,
+    revised_by: toIdentity(who).id,
     revised_by_name: userName,
     revised_at: new Date().toISOString(),
     snapshot: {

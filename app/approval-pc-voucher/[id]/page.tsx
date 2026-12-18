@@ -8,6 +8,7 @@
 
 "use client";
 
+import { PcStepApproverLabel } from "@/components/petty-cash/PcStepApproverLabel";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -286,10 +287,10 @@ export default function ApprovalPcVoucherPage() {
                         }
                       >
                         <TableCell className="font-medium">
-                          {app.nama}
+                          <PcStepApproverLabel step={app} hideDepartment />
                           <AdminApprovalNote step={app} />
                         </TableCell>
-                        <TableCell>{app.department}</TableCell>
+                        <TableCell>{app.department || "-"}</TableCell>
                         <TableCell>
                           <PcApprovalLevelBadge
                             level={getPcApprovalLevel(arr, index)}

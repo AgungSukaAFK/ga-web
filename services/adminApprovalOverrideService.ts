@@ -192,7 +192,7 @@ const notifyApprovalProgress = (
   send: (args: {
     decision: "approved" | "rejected";
     nextApproverId?: string;
-  }) => void,
+  }, nextStep?: OverrideApprovalStep) => void,
 ) => {
   const newlyRejected = next.some(
     (a, i) => a.status === "rejected" && previous[i]?.status !== "rejected",
@@ -201,10 +201,17 @@ const notifyApprovalProgress = (
 
   const prevTurn = getCurrentTurnIndex(previous);
   const turn = getCurrentTurnIndex(next);
-  const prevTurnUser = prevTurn === -1 ? null : previous[prevTurn].userid;
-  const turnUser = turn === -1 ? null : next[turn].userid;
+  // Step grup Petty Cash (approval by departemen/alternatif) belum punya
+  // userid selama pending - pakai posisi step sebagai pembedanya.
+  const turnKey = (steps: OverrideApprovalStep[], i: number) =>
+    i === -1 ? null : steps[i].userid || `step#${i}`;
+  const prevTurnUser = turnKey(previous, prevTurn);
+  const turnUser = turnKey(next, turn);
   if (turnUser && turnUser !== prevTurnUser) {
-    return send({ decision: "approved", nextApproverId: turnUser });
+    return send(
+      { decision: "approved", nextApproverId: next[turn].userid || undefined },
+      next[turn],
+    );
   }
   if (
     deriveApprovalOutcome(next) === "approved" &&
@@ -934,9 +941,10 @@ export const adminUpdatePcApprovals = async (
     .eq("id", id);
   if (updateError) throw updateError;
 
-  notifyApprovalProgress(row.approvals, approvals, (args) =>
+  notifyApprovalProgress(row.approvals, approvals, ({ decision }, nextStep) =>
     notifyOnPcApproval({
-      ...args,
+      decision,
+      nextApprover: nextStep as PettyCashPengajuanApprover | undefined,
       docType,
       docId: id,
       kode: row.kode,
