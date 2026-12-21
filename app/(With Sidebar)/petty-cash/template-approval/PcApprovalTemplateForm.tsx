@@ -28,9 +28,11 @@ import { User } from "@/type";
 import { searchUsers } from "@/services/approvalTemplateService";
 import {
   PcApprover,
-  PcAutoRule,
+  PcAutoRuleGroup,
   PcApprovalTemplate,
   PcTemplateFormInput,
+  expandPcAutoRuleGroups,
+  groupPcAutoRules,
 } from "@/services/pcApprovalTemplateService";
 import { PcApprovalCandidate, PcApprovalLevel, PcApprovalType } from "@/type";
 import {
@@ -79,7 +81,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { Combobox } from "@/components/combobox";
+import { CheckboxGroupField } from "@/components/checkbox-group-field";
 import {
   Select,
   SelectContent,
@@ -106,7 +108,9 @@ type ApprovalRow = {
   candidates: PcApprovalCandidate[];
 };
 const NEW_STEP_TARGET = "__new__";
-type AutoRuleRow = Partial<PcAutoRule> & { _rowKey: string };
+// Auto-terapkan dipilih lewat checkbox per perusahaan (sama dgn Budgeting),
+// dijabarkan jadi satu rule per kombinasi saat simpan.
+type AutoRuleRow = PcAutoRuleGroup & { _rowKey: string };
 
 const makeRowKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -142,12 +146,9 @@ export function PcApprovalTemplateForm({
   const [approvalPath, setApprovalPath] = useState<ApprovalRow[]>(
     toApprovalRows(initialData?.approval_path),
   );
-  // Diinisialisasi langsung dari initialData (bukan lewat useEffect) karena
-  // tiap baris dipakai sebagai defaultValue Combobox - Combobox cuma baca
-  // defaultValue sekali pas mount pertama (lihat TemplateForm.tsx MR/PO).
-  const [autoRules, setAutoRules] = useState<AutoRuleRow[]>(
-    (initialData?.auto_rules || []).map((rule) => ({
-      ...rule,
+  const [autoRules, setAutoRules] = useState<AutoRuleRow[]>(() =>
+    groupPcAutoRules(initialData?.auto_rules || []).map((group) => ({
+      ...group,
       _rowKey: makeRowKey(),
     })),
   );
@@ -286,18 +287,17 @@ export function PcApprovalTemplateForm({
   };
 
   const addAutoRule = () =>
-    setAutoRules((prev) => [...prev, { _rowKey: makeRowKey() }]);
+    setAutoRules((prev) => [
+      ...prev,
+      { company_code: "", departments: [], sites: [], _rowKey: makeRowKey() },
+    ]);
 
   const removeAutoRule = (rowKey: string) =>
     setAutoRules((prev) => prev.filter((r) => r._rowKey !== rowKey));
 
-  const updateAutoRule = (
-    rowKey: string,
-    field: "department" | "site" | "company_code",
-    value: string,
-  ) =>
+  const updateAutoRule = (rowKey: string, patch: Partial<PcAutoRuleGroup>) =>
     setAutoRules((prev) =>
-      prev.map((r) => (r._rowKey === rowKey ? { ...r, [field]: value } : r)),
+      prev.map((r) => (r._rowKey === rowKey ? { ...r, ...patch } : r)),
     );
 
   const handleSave = async () => {
@@ -321,18 +321,13 @@ export function PcApprovalTemplateForm({
       );
       return;
     }
-    if (autoRules.some((r) => !r.department || !r.site || !r.company_code)) {
+    if (
+      autoRules.some(
+        (r) => !r.company_code || !r.departments.length || !r.sites.length,
+      )
+    ) {
       toast.error(
-        "Tiap baris auto-terapkan wajib pilih Departemen, Site/Lokasi, dan Perusahaan (atau hapus barisnya).",
-      );
-      return;
-    }
-    const autoRuleKeys = autoRules.map(
-      (r) => `${r.department}|${r.site}|${r.company_code}`,
-    );
-    if (new Set(autoRuleKeys).size !== autoRuleKeys.length) {
-      toast.error(
-        "Ada kombinasi departemen+site+perusahaan yang diulang di daftar auto-terapkan.",
+        "Tiap kelompok auto-terapkan wajib pilih Perusahaan, minimal 1 Departemen, dan minimal 1 Site/Lokasi (atau hapus kelompoknya).",
       );
       return;
     }
@@ -343,7 +338,7 @@ export function PcApprovalTemplateForm({
       description,
       approval_type: approvalType,
       approval_path: approversForRules,
-      auto_rules: autoRules.map(({ _rowKey, ...rest }) => rest as PcAutoRule),
+      auto_rules: expandPcAutoRuleGroups(autoRules),
     });
     setIsSaving(false);
   };
@@ -397,67 +392,74 @@ export function PcApprovalTemplateForm({
         <div className="flex items-center justify-between">
           <Label>Auto-Terapkan Template (Opsional)</Label>
           <Button type="button" size="sm" variant="outline" onClick={addAutoRule}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> Tambah Kombinasi
+            <Plus className="mr-1 h-3.5 w-3.5" /> Tambah Kelompok
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Jika diisi, template ini otomatis diterapkan begitu user dari
-          kombinasi Departemen + Site/Lokasi + Perusahaan berikut submit
-          Input Pengajuan - tanpa validasi manual GA. Satu kombinasi
-          departemen+site+perusahaan hanya boleh terhubung ke satu template
-          per tipe approval.
+          Template ini otomatis diterapkan ke dokumen dari requester yang
+          departemen DAN site-nya tercentang di sini (dan perusahaannya
+          sama). Satu kombinasi departemen + site + perusahaan hanya boleh
+          dipakai satu template per tipe approval. Tambah kelompok lagi untuk
+          perusahaan lain, atau kalau pasangan departemen dan site-nya
+          berbeda.
         </p>
         {autoRules.length === 0 ? (
           <p className="text-xs text-muted-foreground italic pt-1">
-            Belum ada kombinasi yang auto-terapkan ke template ini.
+            Belum ada departemen/site yang auto-terapkan ke template ini.
           </p>
         ) : (
-          <div className="space-y-2 pt-1">
+          <div className="space-y-3 pt-1">
             {autoRules.map((rule) => (
-              <div
-                key={rule._rowKey}
-                className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_140px_auto] sm:items-center"
-              >
-                <Combobox
-                  data={dataDepartment}
-                  onChange={(value) =>
-                    updateAutoRule(rule._rowKey, "department", value)
+              <div key={rule._rowKey} className="space-y-4 rounded-md border p-3">
+                <div className="flex items-end justify-between gap-2">
+                  <div className="space-y-2">
+                    <Label htmlFor={`auto-company-${rule._rowKey}`}>
+                      Perusahaan
+                    </Label>
+                    <SearchableSelect
+                      value={rule.company_code}
+                      onValueChange={(value) =>
+                        updateAutoRule(rule._rowKey, { company_code: value })
+                      }
+                    >
+                      <SearchableSelectTrigger
+                        id={`auto-company-${rule._rowKey}`}
+                        className="w-56"
+                      >
+                        <SearchableSelectValue placeholder="Pilih Perusahaan..." />
+                      </SearchableSelectTrigger>
+                      <SearchableSelectContent>
+                        <SearchableSelectItem value="GMI">GMI</SearchableSelectItem>
+                        <SearchableSelectItem value="GIS">GIS</SearchableSelectItem>
+                        <SearchableSelectItem value="LOURDES">LOURDES</SearchableSelectItem>
+                      </SearchableSelectContent>
+                    </SearchableSelect>
+                  </div>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="w-9 h-9 shrink-0"
+                    onClick={() => removeAutoRule(rule._rowKey)}
+                    aria-label="Hapus kelompok auto-terapkan"
+                  >
+                    <XCircle className="h-4 w-4 text-destructive" />
+                  </Button>
+                </div>
+                <CheckboxGroupField
+                  label="Departemen"
+                  options={dataDepartment}
+                  value={rule.departments}
+                  onChange={(departments) =>
+                    updateAutoRule(rule._rowKey, { departments })
                   }
-                  defaultValue={rule.department}
-                  placeholder="Departemen..."
                 />
-                <Combobox
-                  data={dataLokasi}
-                  onChange={(value) =>
-                    updateAutoRule(rule._rowKey, "site", value)
-                  }
-                  defaultValue={rule.site || ""}
-                  placeholder="Site/Lokasi..."
+                <CheckboxGroupField
+                  label="Site/Lokasi"
+                  options={dataLokasi}
+                  value={rule.sites}
+                  onChange={(sites) => updateAutoRule(rule._rowKey, { sites })}
                 />
-                <SearchableSelect
-                  value={rule.company_code || ""}
-                  onValueChange={(value) =>
-                    updateAutoRule(rule._rowKey, "company_code", value)
-                  }
-                >
-                  <SearchableSelectTrigger className="w-full">
-                    <SearchableSelectValue placeholder="Perusahaan..." />
-                  </SearchableSelectTrigger>
-                  <SearchableSelectContent>
-                    <SearchableSelectItem value="GMI">GMI</SearchableSelectItem>
-                    <SearchableSelectItem value="GIS">GIS</SearchableSelectItem>
-                    <SearchableSelectItem value="LOURDES">LOURDES</SearchableSelectItem>
-                  </SearchableSelectContent>
-                </SearchableSelect>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="w-9 h-9 shrink-0"
-                  onClick={() => removeAutoRule(rule._rowKey)}
-                >
-                  <XCircle className="h-4 w-4 text-destructive" />
-                </Button>
               </div>
             ))}
           </div>

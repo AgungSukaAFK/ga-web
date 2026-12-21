@@ -59,6 +59,62 @@ export interface PcAutoRule {
   company_code: string | null;
 }
 
+/**
+ * Kelompok auto-terapkan versi form (checkbox): satu perusahaan + beberapa
+ * departemen + beberapa site. Di DB tetap satu baris per kombinasi.
+ */
+export interface PcAutoRuleGroup {
+  company_code: string;
+  departments: string[];
+  sites: string[];
+}
+
+/**
+ * Baris rule -> kelompok form. Departemen digabung hanya kalau perusahaan &
+ * daftar site-nya PERSIS sama, jadi tidak ada kombinasi yang bertambah atau
+ * hilang saat dijabarkan lagi oleh expandPcAutoRuleGroups.
+ */
+export const groupPcAutoRules = (rules: PcAutoRule[]): PcAutoRuleGroup[] => {
+  const sitesByDept = new Map<string, PcAutoRuleGroup>();
+  for (const r of rules) {
+    const company_code = r.company_code ?? "";
+    const key = JSON.stringify([company_code, r.department]);
+    const entry = sitesByDept.get(key) ?? {
+      company_code,
+      departments: [r.department],
+      sites: [],
+    };
+    if (r.site && !entry.sites.includes(r.site)) entry.sites.push(r.site);
+    sitesByDept.set(key, entry);
+  }
+
+  const groups = new Map<string, PcAutoRuleGroup>();
+  for (const entry of sitesByDept.values()) {
+    const sites = [...entry.sites].sort();
+    const key = JSON.stringify([entry.company_code, sites]);
+    const group = groups.get(key);
+    if (group) group.departments.push(...entry.departments);
+    else groups.set(key, { ...entry, sites });
+  }
+  return [...groups.values()];
+};
+
+/** Kelompok form -> satu rule per kombinasi, kombinasi berulang dibuang. */
+export const expandPcAutoRuleGroups = (
+  groups: PcAutoRuleGroup[],
+): PcAutoRule[] => {
+  const rules = new Map<string, PcAutoRule>();
+  for (const { company_code, departments, sites } of groups)
+    for (const department of departments)
+      for (const site of sites)
+        rules.set(JSON.stringify([company_code, department, site]), {
+          department,
+          site,
+          company_code,
+        });
+  return [...rules.values()];
+};
+
 export interface PcApprovalTemplate {
   id: number;
   template_name: string;
@@ -226,8 +282,52 @@ const assertPcTemplateRules = (payload: PcTemplateFormInput) => {
   }
 };
 
+/**
+ * Tolak SEBELUM ada yang tersimpan kalau kombinasi auto-terapkan sudah
+ * dipakai template lain, sambil menyebut template & kombinasinya. Unique
+ * constraint DB tetap jadi penjaga terakhir (lihat savePcAutoRules).
+ */
+const assertNoAutoRuleConflict = async (
+  payload: PcTemplateFormInput,
+  templateId?: number,
+) => {
+  if (payload.auto_rules.length === 0) return;
+  let query = supabase
+    .from("pc_approval_template_auto_rules")
+    .select(
+      "department, site, company_code, template:pc_approval_templates (template_name)",
+    )
+    .eq("approval_type", payload.approval_type);
+  if (templateId !== undefined) query = query.neq("template_id", templateId);
+  const { data, error } = await query;
+  if (error) throw error;
+
+  const keyOf = (r: PcAutoRule) =>
+    JSON.stringify([r.department, r.site, r.company_code]);
+  const wanted = new Set(payload.auto_rules.map(keyOf));
+  const conflicts = (
+    (data ?? []) as unknown as (PcAutoRule & {
+      template: { template_name: string } | null;
+    })[]
+  ).filter((r) => wanted.has(keyOf(r)));
+  if (conflicts.length === 0) return;
+
+  const shown = conflicts
+    .slice(0, 3)
+    .map(
+      (r) =>
+        `${r.department} - ${r.site} - ${r.company_code} (template "${r.template?.template_name ?? "lain"}")`,
+    )
+    .join("; ");
+  const more = conflicts.length > 3 ? `; +${conflicts.length - 3} lagi` : "";
+  throw new Error(
+    `Kombinasi auto-terapkan sudah dipakai template lain: ${shown}${more}. Hapus centangnya di sini atau di template tersebut.`,
+  );
+};
+
 export const createPcTemplate = async (payload: PcTemplateFormInput) => {
   assertPcTemplateRules(payload);
+  await assertNoAutoRuleConflict(payload);
   const { auto_rules, ...templateFields } = payload;
   const { data, error } = await supabase
     .from("pc_approval_templates")
@@ -252,6 +352,7 @@ export const updatePcTemplate = async (
   payload: PcTemplateFormInput,
 ) => {
   assertPcTemplateRules(payload);
+  await assertNoAutoRuleConflict(payload, id);
   const { auto_rules, ...templateFields } = payload;
   const { data, error } = await supabase
     .from("pc_approval_templates")

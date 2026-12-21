@@ -64,6 +64,7 @@ import {
   deletePcTemplate,
   fetchPcTemplates,
   updatePcTemplate,
+  groupPcAutoRules,
 } from "@/services/pcApprovalTemplateService";
 import { PcApprovalType } from "@/type";
 import {
@@ -104,6 +105,11 @@ const SORT_ACCESSORS: Record<
   approver: (template) => template.approval_path.length,
   diubah: (template) => new Date(template.updated_at).getTime(),
 };
+
+// Satu nilai ditampilkan apa adanya, lebih dari itu cukup jumlahnya (daftar
+// lengkap di tooltip badge).
+const summarizeScope = (values: string[], unit: string) =>
+  values.length > 1 ? `${values.length} ${unit}` : values[0] || "-";
 
 export default function PcApprovalTemplateClient() {
   const router = useRouter();
@@ -445,14 +451,16 @@ export default function PcApprovalTemplateClient() {
                     {template.template_name}
                     {template.auto_rules.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {template.auto_rules.map((rule, i) => (
+                        {groupPcAutoRules(template.auto_rules).map((group, i) => (
                           <Badge
                             key={i}
                             variant="outline"
                             className="font-normal text-[10px] text-primary border-primary/40"
+                            title={`${group.company_code || "-"}\nDepartemen: ${group.departments.join(", ")}\nSite: ${group.sites.join(", ") || "-"}`}
                           >
-                            Auto: {rule.department} • {rule.site || "-"} •{" "}
-                            {rule.company_code || "-"}
+                            Auto: {summarizeScope(group.departments, "dept")} •{" "}
+                            {summarizeScope(group.sites, "site")} •{" "}
+                            {group.company_code || "-"}
                           </Badge>
                         ))}
                       </div>
