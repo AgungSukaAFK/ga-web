@@ -5,6 +5,7 @@
 // di-set otomatis oleh trigger DB dari auth.uid() (lihat
 // supabase/migrations/0004_petty_cash.sql (asal: petty_cash_pengajuan_setup.sql)).
 
+import { sortDocsNewestFirst } from "@/lib/pcChain";
 import {
   assertPcApprovalUpdated,
   fetchMyPcTurnIds,
@@ -16,6 +17,7 @@ import {
   PettyCashPengajuan,
   PettyCashPengajuanItem,
   PettyCashPengajuanWithChain,
+  PcDocType,
 } from "@/type";
 import { resolvePcAutoTemplate } from "@/services/pcApprovalTemplateService";
 import { resolveAutoBudget } from "@/services/pettyCashBudgetService";
@@ -508,6 +510,86 @@ export const fetchPengajuanById = async (
 
   if (error) throw error;
   return data as unknown as PettyCashPengajuan;
+};
+
+export interface PcRelatedDoc {
+  type: PcDocType;
+  id: number;
+  kode: string;
+  status: string;
+}
+
+/**
+ * Semua dokumen dari satu rantai Pengajuan (Pengajuan, Voucher, Sub-Voucher,
+ * Deklarasi), urut dari yang paling lama per tahap - dipakai shortcut
+ * "Dokumen Terkait" (components/petty-cash/PcRelatedDocs.tsx).
+ */
+export const fetchPcRelatedDocs = async (
+  pengajuanId: number,
+): Promise<PcRelatedDoc[]> => {
+  const { data, error } = await supabase
+    .from("petty_cash_pengajuan")
+    .select(
+      `id, kode_pengajuan, status,
+       petty_cash_voucher(id, kode_voucher, status, created_at,
+         petty_cash_sub_voucher(id, kode_sub_voucher, status, created_at,
+           petty_cash_deklarasi(id, kode_deklarasi, status, created_at)))`,
+    )
+    .eq("id", pengajuanId)
+    .single();
+  if (error) throw error;
+
+  type Row = { id: number; status: string; created_at: string };
+  type Deklarasi = Row & { kode_deklarasi: string };
+  type SubVoucher = Row & {
+    kode_sub_voucher: string;
+    petty_cash_deklarasi: Deklarasi | Deklarasi[] | null;
+  };
+  type Voucher = Row & {
+    kode_voucher: string;
+    petty_cash_sub_voucher: SubVoucher | SubVoucher[] | null;
+  };
+  const chain = data as unknown as {
+    id: number;
+    kode_pengajuan: string;
+    status: string;
+    petty_cash_voucher: Voucher | Voucher[] | null;
+  };
+
+  const vouchers = sortDocsNewestFirst(chain.petty_cash_voucher).reverse();
+  const subVouchers = vouchers.flatMap((v) =>
+    sortDocsNewestFirst(v.petty_cash_sub_voucher).reverse(),
+  );
+  const deklarasi = subVouchers.flatMap((sv) =>
+    sortDocsNewestFirst(sv.petty_cash_deklarasi).reverse(),
+  );
+
+  return [
+    {
+      type: "pengajuan",
+      id: chain.id,
+      kode: chain.kode_pengajuan,
+      status: chain.status,
+    },
+    ...vouchers.map((v) => ({
+      type: "voucher" as const,
+      id: v.id,
+      kode: v.kode_voucher,
+      status: v.status,
+    })),
+    ...subVouchers.map((sv) => ({
+      type: "sub_voucher" as const,
+      id: sv.id,
+      kode: sv.kode_sub_voucher,
+      status: sv.status,
+    })),
+    ...deklarasi.map((d) => ({
+      type: "deklarasi" as const,
+      id: d.id,
+      kode: d.kode_deklarasi,
+      status: d.status,
+    })),
+  ];
 };
 
 /**

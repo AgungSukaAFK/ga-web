@@ -19,6 +19,7 @@ import {
   FilterFields,
   FilterPanel,
 } from "@/components/filter-panel";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ListSearchInput } from "@/components/list-search-input";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SortableTableHead } from "@/components/sortable-table-head";
@@ -63,6 +64,7 @@ import {
   createPcTemplate,
   deletePcTemplate,
   fetchPcTemplates,
+  setPcTemplateActive,
   updatePcTemplate,
   groupPcAutoRules,
 } from "@/services/pcApprovalTemplateService";
@@ -87,7 +89,7 @@ import {
   getPcApprovalLevel,
   hasFinanceApprover,
 } from "@/lib/pcApprovalFlow";
-import { Loader2, Plus, Trash2, Edit, Copy } from "lucide-react";
+import { Loader2, Plus, Trash2, Edit, Copy, Power, PowerOff } from "lucide-react";
 import { format } from "date-fns";
 import { useListUrlParams } from "@/hooks/use-list-url-params";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
@@ -102,6 +104,7 @@ const SORT_ACCESSORS: Record<
 > = {
   nama: (template) => template.template_name,
   tipe: (template) => template.approval_type,
+  status: (template) => (template.is_active ? 1 : 0),
   approver: (template) => template.approval_path.length,
   diubah: (template) => new Date(template.updated_at).getTime(),
 };
@@ -134,6 +137,10 @@ export default function PcApprovalTemplateClient() {
   const [isAlertOpen, setIsAlertOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
+  const [toggleTarget, setToggleTarget] =
+    useState<PcApprovalTemplate | null>(null);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+
   const [duplicateSource, setDuplicateSource] =
     useState<PcApprovalTemplate | null>(null);
   const [duplicateName, setDuplicateName] = useState("");
@@ -143,6 +150,7 @@ export default function PcApprovalTemplateClient() {
   const typeFilter = (searchParams.get("type") || "all") as
     | PcApprovalType
     | "all";
+  const statusFilter = searchParams.get("status") || "all";
   const [searchInput, setSearchInput, resetSearchInput] = useUrlSearchInput(
     searchQuery,
     (value) => setFilters({ search: value }),
@@ -150,6 +158,11 @@ export default function PcApprovalTemplateClient() {
 
   const filteredTemplates = templates.filter((template) => {
     if (typeFilter !== "all" && template.approval_type !== typeFilter)
+      return false;
+    if (
+      statusFilter !== "all" &&
+      template.is_active !== (statusFilter === "active")
+    )
       return false;
     const query = searchQuery.trim().toLowerCase();
     if (!query) return true;
@@ -226,7 +239,8 @@ export default function PcApprovalTemplateClient() {
     );
     try {
       if (isEditing) {
-        await updatePcTemplate((activeForm as PcApprovalTemplate).id, data);
+        const current = activeForm as PcApprovalTemplate;
+        await updatePcTemplate(current.id, data, current.is_active);
       } else {
         await createPcTemplate(data);
       }
@@ -262,6 +276,27 @@ export default function PcApprovalTemplateClient() {
     } finally {
       setIsAlertOpen(false);
       setDeletingId(null);
+    }
+  };
+
+  const handleToggleActive = async (template: PcApprovalTemplate) => {
+    const nextActive = !template.is_active;
+    setTogglingId(template.id);
+    try {
+      await setPcTemplateActive(template, nextActive);
+      toast.success(
+        `Template "${template.template_name}" ${nextActive ? "diaktifkan" : "dinonaktifkan"}.`,
+      );
+      await loadTemplates();
+    } catch (error: any) {
+      toast.error(
+        nextActive
+          ? "Gagal mengaktifkan template"
+          : "Gagal menonaktifkan template",
+        { description: error.message },
+      );
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -343,9 +378,17 @@ export default function PcApprovalTemplateClient() {
       onRemove: () => setFilters({ type: undefined }),
     });
 
+  if (statusFilter !== "all")
+    activeFilters.push({
+      key: "status",
+      label: "Status",
+      value: statusFilter === "active" ? "Aktif" : "Nonaktif",
+      onRemove: () => setFilters({ status: undefined }),
+    });
+
   const clearFilters = () => {
     resetSearchInput();
-    setFilters({ search: undefined, type: undefined });
+    setFilters({ search: undefined, type: undefined, status: undefined });
   };
   const sortProps = {
     currentSort: sortParam,
@@ -394,6 +437,27 @@ export default function PcApprovalTemplateClient() {
                   </SearchableSelectContent>
                 </SearchableSelect>
               </FilterField>
+              <FilterField label="Status">
+                <SearchableSelect
+                  value={statusFilter}
+                  onValueChange={(value) =>
+                    setFilters({ status: value === "all" ? undefined : value })
+                  }
+                >
+                  <SearchableSelectTrigger>
+                    <SearchableSelectValue placeholder="Filter status" />
+                  </SearchableSelectTrigger>
+                  <SearchableSelectContent>
+                    <SearchableSelectItem value="all">
+                      Semua Status
+                    </SearchableSelectItem>
+                    <SearchableSelectItem value="active">Aktif</SearchableSelectItem>
+                    <SearchableSelectItem value="inactive">
+                      Nonaktif
+                    </SearchableSelectItem>
+                  </SearchableSelectContent>
+                </SearchableSelect>
+              </FilterField>
             </FilterFields>
           </FilterPanel>
         </div>
@@ -409,6 +473,14 @@ export default function PcApprovalTemplateClient() {
               </SortableTableHead>
               <SortableTableHead sortKey="tipe" className="w-[170px]" {...sortProps}>
                 Tipe Approval
+              </SortableTableHead>
+              <SortableTableHead
+                sortKey="status"
+                defaultDirection="desc"
+                className="w-[110px]"
+                {...sortProps}
+              >
+                Status
               </SortableTableHead>
               <TableHead>Deskripsi</TableHead>
               <SortableTableHead
@@ -434,7 +506,7 @@ export default function PcApprovalTemplateClient() {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center">
+                <TableCell colSpan={8} className="h-24 text-center">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                 </TableCell>
               </TableRow>
@@ -442,7 +514,10 @@ export default function PcApprovalTemplateClient() {
               visibleTemplates.map((template, index) => (
                 <TableRow
                   key={template.id}
-                  className="cursor-pointer hover:bg-muted/50 transition-colors"
+                  className={cn(
+                    "cursor-pointer hover:bg-muted/50 transition-colors",
+                    !template.is_active && "text-muted-foreground",
+                  )}
                   onClick={() => setDetailTemplate(template)}
                 >
                   <TableCell>{offset + index + 1}</TableCell>
@@ -478,6 +553,13 @@ export default function PcApprovalTemplateClient() {
                   >
                     {template.approval_type}
                   </Badge>
+                </TableCell>
+                <TableCell>
+                  {template.is_active ? (
+                    <Badge className="bg-green-500 text-white">Aktif</Badge>
+                  ) : (
+                    <Badge variant="secondary">Nonaktif</Badge>
+                  )}
                 </TableCell>
                 <TableCell className="max-w-[320px] truncate text-muted-foreground">
                   {template.description || "-"}
@@ -522,6 +604,17 @@ export default function PcApprovalTemplateClient() {
                         <Copy className="mr-2 h-4 w-4" /> Duplikat
                       </DropdownMenuItem>
                       <DropdownMenuItem
+                        disabled={togglingId === template.id}
+                        onSelect={() => setToggleTarget(template)}
+                      >
+                        {template.is_active ? (
+                          <PowerOff className="mr-2 h-4 w-4" />
+                        ) : (
+                          <Power className="mr-2 h-4 w-4" />
+                        )}
+                        {template.is_active ? "Nonaktifkan" : "Aktifkan"}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         onSelect={() => openDeleteConfirm(template.id)}
                       >
@@ -534,10 +627,12 @@ export default function PcApprovalTemplateClient() {
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={8}
                   className="h-24 text-center text-muted-foreground"
                 >
-                  {searchQuery.trim() || typeFilter !== "all"
+                  {searchQuery.trim() ||
+                  typeFilter !== "all" ||
+                  statusFilter !== "all"
                     ? "Tidak ada data ditemukan."
                     : "Belum ada template Petty Cash dibuat."}
                 </TableCell>
@@ -611,6 +706,9 @@ export default function PcApprovalTemplateClient() {
                 >
                   {detailTemplate.approval_type}
                 </Badge>
+              )}
+              {detailTemplate && !detailTemplate.is_active && (
+                <Badge variant="secondary">Nonaktif</Badge>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -715,6 +813,24 @@ export default function PcApprovalTemplateClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!toggleTarget}
+        onOpenChange={(open) => !open && setToggleTarget(null)}
+        title={`${toggleTarget?.is_active ? "Nonaktifkan" : "Aktifkan"} Template: ${toggleTarget?.template_name ?? ""}`}
+        description={
+          !toggleTarget?.is_active
+            ? "Template akan dipasang lagi ke dokumen baru sesuai pengaturan auto-terapkannya."
+            : toggleTarget.auto_rules.length > 0
+              ? `Template ini tidak lagi dipasang ke dokumen baru. Departemen & site yang dicakupnya tidak bisa membuat dokumen tahap "${toggleTarget.approval_type}" sampai ada template aktif lain. Dokumen yang sudah berjalan tidak berubah.`
+              : "Template ini tidak lagi dipakai untuk dokumen baru. Dokumen yang sudah berjalan tidak berubah."
+        }
+        confirmText={toggleTarget?.is_active ? "Nonaktifkan" : "Aktifkan"}
+        cancelText="Batal"
+        onConfirm={() => {
+          if (toggleTarget) handleToggleActive(toggleTarget);
+        }}
+      />
 
       <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
         <AlertDialogContent>

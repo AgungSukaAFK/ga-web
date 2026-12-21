@@ -47,6 +47,7 @@ import {
 } from "@/type/enum";
 import { isMyApprovalTurn } from "@/lib/pcApprovalFlow";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
 import { PcAdminControlSheet } from "@/components/petty-cash/PcAdminControlSheet";
@@ -321,23 +322,12 @@ function DeklarasiDetailContent({ id }: { id: string }) {
         <div className="space-y-6">
           <div className="mb-4 flex items-center gap-3 flex-wrap">
             <Badge className={statusColor}>{pcStatusLabel(doc.status)}</Badge>
-            <span className="text-xs text-muted-foreground">
-              Dari Voucher{" "}
-              <span className="font-medium text-foreground">
-                {doc.petty_cash_voucher?.kode_voucher || "-"}
-              </span>
-              {doc.petty_cash_voucher?.petty_cash_pengajuan?.kode_pengajuan && (
-                <>
-                  {" "}
-                  (Pengajuan{" "}
-                  <span className="font-medium text-foreground">
-                    {doc.petty_cash_voucher.petty_cash_pengajuan.kode_pengajuan}
-                  </span>
-                  )
-                </>
-              )}
-            </span>
           </div>
+          <PcRelatedDocs
+            pengajuanId={doc.petty_cash_voucher?.pengajuan_id}
+            currentType="deklarasi"
+            currentId={doc.id}
+          />
           <PcDocumentInfoPanel
             requesterName={doc.users_with_profiles?.nama}
             requesterEmail={doc.users_with_profiles?.email}

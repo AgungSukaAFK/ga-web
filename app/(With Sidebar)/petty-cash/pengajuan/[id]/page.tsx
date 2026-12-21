@@ -61,6 +61,7 @@ import {
   PcPembatalanStatus,
 } from "@/components/petty-cash/PcPembatalan";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
 import { PcAdminControlSheet } from "@/components/petty-cash/PcAdminControlSheet";
@@ -362,6 +363,11 @@ function PengajuanDetailContent({ id }: { id: string }) {
             <PcEskalasiBadge show={doc.is_eskalasi} />
           </div>
           <PcPembatalanStatus pembatalan={doc.petty_cash_pembatalan} />
+          <PcRelatedDocs
+            pengajuanId={doc.id}
+            currentType="pengajuan"
+            currentId={doc.id}
+          />
           <PcDocumentInfoPanel
             requesterName={doc.users_with_profiles?.nama}
             requesterEmail={doc.users_with_profiles?.email}

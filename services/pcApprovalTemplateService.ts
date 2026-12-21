@@ -51,8 +51,8 @@ export interface PcApprover {
 // dengan pola resolveAutoBudget (services/pettyCashBudgetService.ts) - dua
 // requester beda site/company yang kebetulan sama departemennya SEHARUSNYA
 // bisa punya jalur approval auto yang berbeda. Satu kombinasi
-// department+site+company_code cuma boleh punya SATU template auto per
-// tipe approval (unique di pc_approval_template_auto_rules).
+// department+site+company_code cuma boleh punya SATU template auto AKTIF per
+// tipe approval (partial unique index di pc_approval_template_auto_rules).
 export interface PcAutoRule {
   department: string;
   site: string | null;
@@ -126,6 +126,9 @@ export interface PcApprovalTemplate {
   approval_type: PcApprovalType;
   approval_path: PcApprover[];
   auto_rules: PcAutoRule[];
+  // Nonaktif = tidak dipasang ke dokumen baru & kombinasi auto-terapkannya
+  // boleh dipakai template lain (0031_pc_approval_template_active.sql).
+  is_active: boolean;
   created_at: string;
   created_by: string | null;
   updated_at: string;
@@ -285,17 +288,18 @@ const assertPcTemplateRules = (payload: PcTemplateFormInput) => {
 /**
  * Tolak SEBELUM ada yang tersimpan kalau kombinasi auto-terapkan sudah
  * dipakai template lain, sambil menyebut template & kombinasinya. Unique
- * constraint DB tetap jadi penjaga terakhir (lihat savePcAutoRules).
+ * index DB tetap jadi penjaga terakhir (lihat savePcAutoRules). Template
+ * nonaktif tidak ikut dihitung.
  */
 const assertNoAutoRuleConflict = async (
-  payload: PcTemplateFormInput,
+  payload: Pick<PcTemplateFormInput, "approval_type" | "auto_rules">,
   templateId?: number,
 ) => {
   if (payload.auto_rules.length === 0) return;
   let query = supabase
     .from("pc_approval_template_auto_rules")
     .select(
-      "department, site, company_code, template:pc_approval_templates (template_name)",
+      "department, site, company_code, template:pc_approval_templates (template_name, is_active)",
     )
     .eq("approval_type", payload.approval_type);
   if (templateId !== undefined) query = query.neq("template_id", templateId);
@@ -307,9 +311,9 @@ const assertNoAutoRuleConflict = async (
   const wanted = new Set(payload.auto_rules.map(keyOf));
   const conflicts = (
     (data ?? []) as unknown as (PcAutoRule & {
-      template: { template_name: string } | null;
+      template: { template_name: string; is_active: boolean } | null;
     })[]
-  ).filter((r) => wanted.has(keyOf(r)));
+  ).filter((r) => r.template?.is_active !== false && wanted.has(keyOf(r)));
   if (conflicts.length === 0) return;
 
   const shown = conflicts
@@ -321,7 +325,7 @@ const assertNoAutoRuleConflict = async (
     .join("; ");
   const more = conflicts.length > 3 ? `; +${conflicts.length - 3} lagi` : "";
   throw new Error(
-    `Kombinasi auto-terapkan sudah dipakai template lain: ${shown}${more}. Hapus centangnya di sini atau di template tersebut.`,
+    `Kombinasi auto-terapkan sudah dipakai template lain: ${shown}${more}. Hapus centangnya di salah satu template, atau nonaktifkan template tersebut.`,
   );
 };
 
@@ -350,9 +354,11 @@ export const createPcTemplate = async (payload: PcTemplateFormInput) => {
 export const updatePcTemplate = async (
   id: number,
   payload: PcTemplateFormInput,
+  isActive: boolean,
 ) => {
   assertPcTemplateRules(payload);
-  await assertNoAutoRuleConflict(payload, id);
+  // Template nonaktif boleh beririsan - dicek saat diaktifkan lagi.
+  if (isActive) await assertNoAutoRuleConflict(payload, id);
   const { auto_rules, ...templateFields } = payload;
   const { data, error } = await supabase
     .from("pc_approval_templates")
@@ -369,6 +375,30 @@ export const updatePcTemplate = async (
 
   await savePcAutoRules(id, payload.approval_type, auto_rules);
   return data as unknown as PcApprovalTemplate;
+};
+
+/**
+ * Aktifkan/nonaktifkan template. Dokumen yang sudah berjalan tidak berubah
+ * (jalur approval-nya sudah disalin saat dibuat).
+ */
+export const setPcTemplateActive = async (
+  template: PcApprovalTemplate,
+  isActive: boolean,
+) => {
+  if (isActive) await assertNoAutoRuleConflict(template, template.id);
+  const { error } = await supabase
+    .from("pc_approval_templates")
+    .update({ is_active: isActive })
+    .eq("id", template.id)
+    .select("id")
+    .single();
+  if (error) {
+    if (error.code === "23505")
+      throw new Error(
+        "Kombinasi auto-terapkan template ini sudah dipakai template aktif lain. Muat ulang halaman, lalu nonaktifkan template tersebut dulu.",
+      );
+    throw error;
+  }
 };
 
 export const deletePcTemplate = async (id: number) => {

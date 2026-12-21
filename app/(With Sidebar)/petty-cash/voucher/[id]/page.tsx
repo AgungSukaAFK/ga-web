@@ -70,6 +70,7 @@ import {
 } from "@/type/enum";
 import { isMyApprovalTurn } from "@/lib/pcApprovalFlow";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
 import { PcAdminControlSheet } from "@/components/petty-cash/PcAdminControlSheet";
@@ -415,6 +416,11 @@ function VoucherDetailContent({ id }: { id: string }) {
           {doc.closed_remainder && (
             <PcSisaDitutupInfo closed={doc.closed_remainder} />
           )}
+          <PcRelatedDocs
+            pengajuanId={doc.pengajuan_id}
+            currentType="voucher"
+            currentId={doc.id}
+          />
           <PcDocumentInfoPanel
             requesterName={doc.users_with_profiles?.nama}
             requesterEmail={doc.users_with_profiles?.email}

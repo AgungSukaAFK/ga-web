@@ -1564,6 +1564,7 @@ export interface PettyCashDeklarasi {
   petty_cash_voucher?: {
     kode_voucher: string;
     total_amount: number;
+    pengajuan_id?: number;
     petty_cash_pengajuan?: PcPengajuanRef | null;
     petty_cash_budget?: { name: string; current_budget: number } | null;
   } | null;

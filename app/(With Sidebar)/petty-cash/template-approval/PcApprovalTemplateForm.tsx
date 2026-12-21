@@ -399,7 +399,7 @@ export function PcApprovalTemplateForm({
           Template ini otomatis diterapkan ke dokumen dari requester yang
           departemen DAN site-nya tercentang di sini (dan perusahaannya
           sama). Satu kombinasi departemen + site + perusahaan hanya boleh
-          dipakai satu template per tipe approval. Tambah kelompok lagi untuk
+          dipakai satu template aktif per tipe approval. Tambah kelompok lagi untuk
           perusahaan lain, atau kalau pasangan departemen dan site-nya
           berbeda.
         </p>

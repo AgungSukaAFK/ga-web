@@ -61,6 +61,7 @@ import {
 } from "@/lib/pcPayment";
 import { isPcFinanceApprover } from "@/lib/constants/departments";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcEskalasiBadge } from "@/components/petty-cash/PcEskalasiBadge";
 import { PcPaymentInfoView } from "@/components/petty-cash/PcPaymentInfoView";
 import { PcSubVoucherPaymentForm } from "@/components/petty-cash/PcSubVoucherPaymentForm";
@@ -286,24 +287,13 @@ function SubVoucherDetailContent({ id }: { id: string }) {
               {pcStatusLabel(doc.status, "sub_voucher")}
             </Badge>
             <PcEskalasiBadge show={voucher?.petty_cash_pengajuan?.is_eskalasi} />
-            <span className="text-xs text-muted-foreground">
-              Dari Voucher{" "}
-              <span className="font-medium text-foreground">
-                {voucher?.kode_voucher || "-"}
-              </span>
-              {voucher?.petty_cash_pengajuan?.kode_pengajuan && (
-                <>
-                  {" "}
-                  (Pengajuan{" "}
-                  <span className="font-medium text-foreground">
-                    {voucher.petty_cash_pengajuan.kode_pengajuan}
-                  </span>
-                  )
-                </>
-              )}
-            </span>
           </div>
 
+          <PcRelatedDocs
+            pengajuanId={voucher?.pengajuan_id}
+            currentType="sub_voucher"
+            currentId={doc.id}
+          />
           <PcDocumentInfoPanel
             requesterName={doc.users_with_profiles?.nama}
             requesterEmail={doc.users_with_profiles?.email}
