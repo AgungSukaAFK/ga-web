@@ -917,7 +917,8 @@ export type PcApprovalType =
 // Urutan level di jalur WAJIB tidak mundur (Dicek -> Disetujui ->
 // Dijalankan). "Pengaju Budget" (requester) & "Pengguna Budget" (lihat
 // PettyCashPengajuan.pengguna_budget_*) BUKAN level approver - keduanya
-// tidak approve, cuma ikut tercantum di kolom tanda tangan.
+// tidak approve: requester tercantum di kolom tanda tangan, Pengguna Budget
+// cuma informasi di blok info.
 export type PcApprovalLevel = "Dicek Oleh" | "Disetujui Oleh" | "Dijalankan Oleh";
 
 // Metode pencairan dana Petty Cash (supabase/migrations/0015_petty_cash_revisi.sql)
@@ -1078,7 +1079,7 @@ export interface PettyCashPengajuan {
   budget_id: number | null;
   // "Pengguna Budget" - orang yang memakai dana ini, defaultnya requester
   // sendiri tapi bisa diganti requester saat Input Pengajuan. TIDAK ikut
-  // approval, cuma tercantum namanya (di detail & kolom tanda tangan cetak).
+  // approval, cuma informasi (di detail & blok info hasil cetak, tanpa tanda tangan).
   // Nama/departemen di-snapshot saat submit (sama seperti approvals).
   // Null utk baris lama dari sebelum field ini ada = anggap requester.
   pengguna_budget_id: string | null;

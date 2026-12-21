@@ -13,15 +13,15 @@
 //   tabel Uang Masuk / Uang Keluar / Saldo berjalan, Total & Sisa Pemakaian.
 //
 // Kolom tanda tangan = tabel berbingkai, satu kolom per orang, header-nya
-// dikelompokkan per level: Pengaju Budget (pembuat) | Pengguna Budget |
-// Dicek Oleh | Disetujui Oleh | Dijalankan Oleh (level tiap approver, lihat
+// dikelompokkan per level: Pengaju Budget (pembuat) | Dicek Oleh |
+// Disetujui Oleh | Dijalankan Oleh (level tiap approver, lihat
 // PcApprovalLevel di type/index.ts & getPcApprovalLevel). Mode "qr"
 // (default) berisi kode QR per slot: QR mengarah ke halaman verifikasi
 // /approval-pc-*/[id]?step=N, yang mengarahkan pemindai sesuai perannya
 // (approver yang belum approve -> langsung ke halaman approval, dst - lihat
 // usePcVerifyAccess). Mode "wet" mengganti QR dengan ruang kosong utk tanda
-// tangan basah. Pengguna Budget tidak ikut approval - slotnya tanpa QR,
-// cuma nama.
+// tangan basah. Pengguna Budget tidak ikut approval & tidak tanda tangan -
+// cuma tercantum sebagai informasi di blok info.
 
 "use client";
 
@@ -47,8 +47,7 @@ export interface PcPrintSignature {
   step: number;
 }
 
-// Satu kolom di tabel tanda tangan. `qrValue` null = slot tanpa QR
-// (Pengguna Budget, yang tidak ikut approval).
+// Satu kolom di tabel tanda tangan. `qrValue` kosong = URL belum siap.
 interface SignatureSlot {
   key: string;
   label: string;
@@ -57,7 +56,7 @@ interface SignatureSlot {
   state?: PcPrintSignature["state"];
   date?: string | Date | null;
   adminNote?: string | null;
-  qrValue: string | null;
+  qrValue: string;
 }
 
 // Maks kolom per baris tabel tanda tangan supaya QR & nama tetap terbaca di
@@ -89,7 +88,8 @@ interface PrintablePettyCashDocumentProps {
   // verifikasi Voucher, bukan Sub-Voucher).
   approvalsQrUrl?: string;
   // Pengguna Budget (lihat PettyCashPengajuan.pengguna_budget_*) - kosong
-  // (dokumen lama) = requester sendiri.
+  // (dokumen lama) = requester sendiri. Hanya informasi di blok info, bukan
+  // kolom tanda tangan.
   penggunaBudget?: { name?: string | null; subtitle?: string | null } | null;
   // Slot tanda tangan tambahan setelah approver (mis. Finance pembayar di
   // Sub-Voucher yang tidak punya jalur approval sendiri). `step` default
@@ -215,6 +215,15 @@ export function PrintablePettyCashDocument({
     coaTotals.set(key, sumMoney([coaTotals.get(key) ?? 0, it.subtotal]));
   }
 
+  const penggunaBudgetName = penggunaBudget?.name || requesterName;
+  const penggunaBudgetDept = penggunaBudget?.name
+    ? penggunaBudget.subtitle
+    : department;
+  const penggunaBudgetInfo =
+    penggunaBudgetName && penggunaBudgetDept
+      ? `${penggunaBudgetName} (${penggunaBudgetDept})`
+      : penggunaBudgetName;
+
   const approverList = approvals ?? [];
   const signatures: SignatureSlot[] = [
     {
@@ -225,13 +234,6 @@ export function PrintablePettyCashDocument({
       state: "done",
       date: createdAt,
       qrValue: buildStepUrl(qrUrl, 0),
-    },
-    {
-      key: "pengguna",
-      label: "Pengguna Budget",
-      name: penggunaBudget?.name || requesterName || "-",
-      subtitle: penggunaBudget?.name ? penggunaBudget.subtitle : department,
-      qrValue: null,
     },
     ...approverList.map((a, i) => ({
       key: `approver-${i}`,
@@ -349,6 +351,7 @@ export function PrintablePettyCashDocument({
         <div className="space-y-1">
           {infoRow("Dibuat Oleh", requesterName)}
           {infoRow("Divisi", department)}
+          {infoRow("Pengguna Budget", penggunaBudgetInfo)}
           {infoRow("Site", site)}
           {references.map((r) => (
             <div key={r.label}>{infoRow(r.label, r.value)}</div>
@@ -371,6 +374,7 @@ export function PrintablePettyCashDocument({
         <div className="space-y-1">
           {infoRow("Nama PIC", requesterName)}
           {infoRow("Divisi Pengaju", department)}
+          {infoRow("Pengguna Budget", penggunaBudgetInfo)}
           {infoRow("Site", site)}
           {infoRow("Alokasi Budget", budgetName)}
         </div>
@@ -511,13 +515,6 @@ export function PrintablePettyCashDocument({
 
   const renderSignSpace = (s: SignatureSlot) => {
     if (isWet) return null;
-    if (s.qrValue === null) {
-      return (
-        <p className="pcx-font-size-5-5pt italic text-gray-400 leading-tight">
-          Tanpa approval
-        </p>
-      );
-    }
     return (
       <div className="flex flex-col items-center gap-0.5">
         {s.qrValue ? (
@@ -594,7 +591,7 @@ export function PrintablePettyCashDocument({
                       {clamp(s.adminNote, PRINT_LIMIT.sigName)}
                     </p>
                   )}
-                  {isWet && s.qrValue !== null && (
+                  {isWet && (
                     <p className="pcx-font-size-5-5pt text-gray-500 leading-tight text-left mt-0.5">
                       Tgl:
                     </p>

@@ -748,7 +748,7 @@ export function PcApprovalTemplateForm({
       >
         {levelOrderErrorIndex !== -1
           ? `Level baris ${levelOrderErrorIndex + 1} mundur dari baris sebelumnya - urutkan dari Dicek Oleh, lalu Disetujui Oleh, lalu Dijalankan Oleh.`
-          : "Level menentukan label kolom tanda tangan di hasil cetak. Pengaju Budget (pembuat) dan Pengguna Budget otomatis tercantum di depan, tidak perlu ditambahkan di sini."}
+          : "Level menentukan label kolom tanda tangan di hasil cetak. Pengaju Budget (pembuat) otomatis tercantum di depan, tidak perlu ditambahkan di sini."}
       </p>
       {missingFinance && approvalPath.length > 0 && (
         <p className="text-xs text-destructive">

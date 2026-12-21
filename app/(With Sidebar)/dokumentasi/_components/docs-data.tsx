@@ -382,7 +382,8 @@ export const FLOWS: Record<FlowId, Flow> = {
             {b("Pengguna Budget")} defaultnya Anda sendiri. Hilangkan centang
             &quot;Saya sendiri&quot; kalau dananya dipakai orang lain, misalnya
             GA mengajukan untuk kebutuhan user lain. Pengguna Budget tidak ikut
-            approval, hanya tercantum di dokumen & cetakan.
+            approval maupun tanda tangan, hanya tercantum sebagai informasi di
+            dokumen & cetakan.
           </>,
           <>
             Tambahkan barang dari katalog (COA otomatis mengikuti company) atau

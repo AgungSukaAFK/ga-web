@@ -293,10 +293,16 @@ export default function PcDashboardClient() {
 
   const myBudgetRow: PcBudgetRow | null = useMemo(() => {
     if (!profile) return null;
+    // Aturan cocoknya sama dengan resolveAutoBudget
+    // (services/pettyCashBudgetService.ts) - `department`/`site` cuma teks
+    // gabungan, jadi yang dicek kolom array-nya.
     const match = activeBudgets.find(
       (b) =>
-        b.department === profile.department &&
-        (b.site ?? null) === (profile.lokasi ?? null),
+        b.company_code === profile.company &&
+        (b.departments ?? []).includes(profile.department ?? "") &&
+        (profile.lokasi
+          ? (b.sites ?? []).includes(profile.lokasi)
+          : (b.sites ?? []).length === 0),
     );
     if (!match) return null;
     return {

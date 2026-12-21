@@ -211,7 +211,7 @@ export const checkPengajuanEligibility = async (
   }
   if (!budget) {
     reasons.push(
-      `Departemen "${department}"${site ? ` (site ${site})` : ""} belum memiliki Budget Petty Cash yang aktif. Hubungi GA/Admin untuk mengaturnya terlebih dahulu.`,
+      `Departemen "${department}" (site "${site ?? "-"}", perusahaan "${companyCode}") belum memiliki Budget Petty Cash yang aktif. Hubungi GA/Admin untuk mengaturnya terlebih dahulu.`,
     );
   }
   const pendingSubVoucherKodes = pendingDeklarasi.map(
