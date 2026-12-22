@@ -49,11 +49,16 @@ export const signInWithEmailOrNrp = async (
   identifier: string,
   password: string
 ) => {
-  let emailToUse = identifier;
+  // Buang spasi di awal/akhir: beberapa perangkat (keyboard HP, autofill)
+  // menambahkan spasi sehingga email dianggap salah. Email juga
+  // dinormalisasi ke huruf kecil. Password sengaja TIDAK di-trim karena
+  // spasi bisa jadi bagian sah dari password.
+  const cleanIdentifier = identifier.trim();
+  let emailToUse = cleanIdentifier.toLowerCase();
 
   // Cek apakah identifier BUKAN format email
-  if (!identifier.includes("@") && identifier.trim() !== "") {
-    const nrp = identifier.trim();
+  if (!cleanIdentifier.includes("@") && cleanIdentifier !== "") {
+    const nrp = cleanIdentifier;
     console.log(
       `Identifier looks like NRP: ${nrp}. Looking up associated email...`
     );

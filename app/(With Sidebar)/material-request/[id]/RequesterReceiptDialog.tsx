@@ -200,6 +200,7 @@ export function RequesterReceiptDialog({
               Foto / Dokumen Bukti Terima
             </Label>
             <FileDropzone
+              camera
               id="requester-receipt-file"
               multiple
               onFiles={setFiles}

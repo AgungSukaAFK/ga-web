@@ -2240,6 +2240,7 @@ function CreatePOPageContent() {
                   </SearchableSelectContent>
                 </SearchableSelect>
                 <FileDropzone
+                  camera
                   onFiles={handlePurchasingAttachmentUpload}
                   loading={isUploadingPurchasing}
                   className="flex-1"
@@ -2276,6 +2277,7 @@ function CreatePOPageContent() {
               <div>
                 <Label>Lampiran PO</Label>
                 <FileDropzone
+                  camera
                   onFiles={(files) => handleAttachmentUpload(files, "po")}
                   loading={isUploadingPO}
                   className="mt-1"
@@ -2304,6 +2306,7 @@ function CreatePOPageContent() {
               <div>
                 <Label>Lampiran Finance</Label>
                 <FileDropzone
+                  camera
                   onFiles={(files) => handleAttachmentUpload(files, "finance")}
                   loading={isUploadingFinance}
                   className="mt-1"

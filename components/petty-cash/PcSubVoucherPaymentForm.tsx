@@ -7,7 +7,7 @@
 // yang dipakai bareng oleh 3 halaman detail + halaman approval. Rincian item
 // yang ditarik ditampilkan read-only. Metode pencairan terisi dari rencana
 // Voucher (pilihan pemohon/approver) & boleh dikoreksi Finance; bukti
-// pembayaran WAJIB utk Transfer & Overbook, opsional utk Cash - validasi
+// pembayaran WAJIB utk semua metode (termasuk Cash) - validasi
 // sebenarnya tetap di RPC mark_petty_cash_sub_voucher_paid (SECURITY
 // DEFINER), ini cuma proteksi UI.
 //
@@ -39,7 +39,6 @@ import {
   PettyCashSubVoucher,
 } from "@/type";
 import {
-  isPcPaymentProofRequired,
   pickPcPayment,
   resolveSubVoucherPayment,
   validatePcPayment,
@@ -79,10 +78,8 @@ export function PcSubVoucherPaymentForm({
       .finally(() => setLoadingAccounts(false));
   }, [subVoucher.voucher_id]);
 
-  const proofRequired = isPcPaymentProofRequired(payment.payment_method);
   const paymentError = validatePcPayment(payment);
-  const canSubmit =
-    !paymentError && (!proofRequired || files.length > 0);
+  const canSubmit = !paymentError && files.length > 0;
 
   const handleUpload = async (picked: File[]) => {
     const file = picked[0];
@@ -105,7 +102,7 @@ export function PcSubVoucherPaymentForm({
       if (!result.success) throw new Error(result.message);
 
       setFiles((prev) => [...prev, { url: result.url, name: file.name }]);
-      toast.success("Bukti transfer berhasil diunggah");
+      toast.success("Bukti pembayaran berhasil diunggah");
     } catch (error: any) {
       toast.error("Gagal mengunggah file", {
         description: getUploadErrorMessage(error),
@@ -177,21 +174,16 @@ export function PcSubVoucherPaymentForm({
       <div className="space-y-2">
         <p className="text-sm font-medium">
           Bukti {payment.payment_method === "Cash" ? "Pembayaran" : "Transfer/Pembayaran"}{" "}
-          {proofRequired ? (
-            <span className="text-destructive">*</span>
-          ) : (
-            <span className="text-xs font-normal text-muted-foreground">
-              (opsional utk Cash)
-            </span>
-          )}
+          <span className="text-destructive">*</span>
         </p>
         <FileDropzone
+          camera
           id={inputId}
           onFiles={handleUpload}
           loading={uploading}
           title={
             payment.payment_method === "Cash"
-              ? "Upload Bukti Serah Terima (opsional)"
+              ? "Upload Bukti Serah Terima"
               : "Upload Bukti Transfer"
           }
           hint="Seret & lepas atau klik untuk memilih. JPG, PNG, PDF, maks 5MB."

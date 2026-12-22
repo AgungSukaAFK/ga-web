@@ -1474,6 +1474,7 @@ export default function BuatMRPage() {
               </TabsList>
               <TabsContent value="file">
                 <FileDropzone
+                  camera
                   multiple
                   onFiles={handleFileUpload}
                   loading={isUploading}

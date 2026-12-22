@@ -26,6 +26,12 @@ import {
 } from "@/lib/sidebar/menu-search";
 import { setPendingNavUrl } from "@/lib/sidebar/nav-pending";
 import { buildNavGroups } from "@/lib/sidebar/nav-config";
+import {
+  applyOrder,
+  moveKey,
+  stepKey,
+  useSidebarMenuOrder,
+} from "@/lib/sidebar/menu-order";
 import { AVATAR_UPDATED_EVENT } from "@/lib/avatar";
 import { useNotification } from "@/components/providers/NotificationProvider";
 import { useUpdateWebBadge } from "@/hooks/use-update-web-badge";
@@ -167,13 +173,36 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
   const searching = normalizeSearch(query) !== "";
 
-  // Saat mencari: saring & urutkan tiap grup, grup tanpa hasil disembunyikan.
+  // Urutan grup & item hasil "Atur" (per-device, lib/sidebar/menu-order.ts).
+  const {
+    order: menuOrder,
+    setGroupOrder,
+    resetGroupOrder,
+    setItemOrder,
+    resetItemOrder,
+  } = useSidebarMenuOrder();
+  const [groupDrag, setGroupDrag] = React.useState<{
+    from: string;
+    over: string | null;
+  } | null>(null);
+
+  // Saat mencari: saring & urutkan tiap grup (relevansi), grup tanpa hasil
+  // disembunyikan. Selain itu item diurutkan sesuai preferensi user.
   const shownGroups = React.useMemo(() => {
-    if (!searching) return navGroups.filter((g) => g.items.length > 0);
-    return navGroups
+    const ordered = applyOrder(navGroups, (g) => g.label, menuOrder.groups);
+    if (!searching)
+      return ordered
+        .map((g) => ({
+          ...g,
+          items: applyOrder(g.items, (i) => i.url, menuOrder.items?.[g.label]),
+        }))
+        .filter((g) => g.items.length > 0);
+    return ordered
       .map((g) => ({ ...g, items: searchMenuItems(g.items, query, g.label) }))
       .filter((g) => g.items.length > 0);
-  }, [navGroups, query, searching]);
+  }, [navGroups, query, searching, menuOrder]);
+
+  const groupLabels = shownGroups.map((g) => g.label);
 
   const openTopResult = () => {
     if (!searching) return;
@@ -225,13 +254,29 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
       />
 
       <SidebarContent>
-        {shownGroups.map((g) => (
+        {shownGroups.map((g, i) => (
           <NavMain
             key={g.label}
             label={g.label}
             items={g.items}
             hideable={g.hideable}
             searching={searching}
+            ordering={{
+              onReorderItems: (urls) => setItemOrder(g.label, urls),
+              itemsCustomized: !!menuOrder.items?.[g.label]?.length,
+              onResetItems: () => resetItemOrder(g.label),
+              canMoveGroupUp: i > 0,
+              canMoveGroupDown: i < shownGroups.length - 1,
+              onMoveGroup: (dir) =>
+                setGroupOrder(stepKey(groupLabels, g.label, dir)),
+              groupsCustomized: !!menuOrder.groups?.length,
+              onResetGroups: resetGroupOrder,
+              groupDrag,
+              setGroupDrag,
+              groupIndexOf: (label) => groupLabels.indexOf(label),
+              onDropGroup: (from) =>
+                setGroupOrder(moveKey(groupLabels, from, g.label)),
+            }}
           />
         ))}
 

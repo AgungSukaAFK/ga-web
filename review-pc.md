@@ -238,7 +238,7 @@ Dokumentasi (`/dokumentasi`, bagian "Petty Cash" & "Aturan Petty Cash").
 - Rekening pemohon dibaca approver/GA/Finance lewat RPC
   `get_petty_cash_voucher_bank_accounts` (tabel rekening tetap privat per user).
 - `mark_petty_cash_sub_voucher_paid(p_id, p_payment_proof, p_payment_method,
-  p_bank_*)` - bukti wajib utk Transfer/Overbook, opsional utk Cash. Pemanggil
+  p_bank_*)` - bukti wajib utk semua metode (sejak 0032). Pemanggil
   lama (2 argumen) tetap jalan: metode diambil dari Voucher, fallback Transfer.
 - Helper bersama: `lib/pcPayment.ts` (`resolveSubVoucherPayment` = metode
   final tarikan atau rencana Voucher selama belum dibayar).

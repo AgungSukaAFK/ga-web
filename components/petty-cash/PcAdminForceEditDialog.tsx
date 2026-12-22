@@ -366,6 +366,7 @@ export function PcAdminForceEditDialog({
           <div className="space-y-2">
             <Label>Lampiran</Label>
             <FileDropzone
+              camera
               id="admin-force-edit-file-upload"
               onFiles={handleFileUpload}
               loading={uploading}

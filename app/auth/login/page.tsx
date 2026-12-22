@@ -95,6 +95,9 @@ export default function LoginPage() {
             type="text"
             required
             autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             autoFocus
             placeholder="email@example.com atau 123456"
             disabled={loading}

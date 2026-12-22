@@ -637,30 +637,26 @@ export const PC_PEMBATALAN_STATUS_COLOR_DEFAULT =
   "bg-gray-100 text-gray-800 border-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700";
 
 // Metode pencairan - lihat PcPaymentMethod, type/index.ts. Urutan = urutan
-// pilihan di form. `proofRequired` = bukti pembayaran Finance wajib.
+// pilihan di form. Bukti pembayaran Finance wajib utk semua metode.
 export const PC_PAYMENT_METHOD_OPTIONS: {
   value: PcPaymentMethod;
   label: string;
   description: string;
-  proofRequired: boolean;
 }[] = [
   {
     value: "Transfer",
     label: "Transfer",
     description: "Ditransfer ke rekening pemohon.",
-    proofRequired: true,
   },
   {
     value: "Cash",
     label: "Cash",
     description: "Diambil tunai di Finance.",
-    proofRequired: false,
   },
   {
     value: "Overbook",
     label: "Overbook",
     description: "Pemindahbukuan antar rekening internal.",
-    proofRequired: true,
   },
 ];
 

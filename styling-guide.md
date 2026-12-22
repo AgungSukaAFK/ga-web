@@ -103,6 +103,7 @@ dimodifikasi dari default shadcn, jadi **jangan** generate ulang lewat
 - `components/sidebar-search.tsx` + `lib/sidebar/menu-search.ts`: pencarian menu
   di sidebar (isi `MENU_KEYWORDS` disesuaikan dengan URL menu project baru).
 - `lib/sidebar/menu-visibility.ts`: tombol "Atur" untuk sembunyikan menu per grup.
+- `lib/sidebar/menu-order.ts`: urutan grup & menu sidebar (drag & drop + tombol ▲▼ di "Atur").
 - `components/navigation-progress.tsx` + `lib/sidebar/nav-pending.ts`: progress
   bar & spinner saat pindah halaman dari sidebar.
 - `components/link-attachment-form.tsx`: form lampiran berupa link (Google Drive)

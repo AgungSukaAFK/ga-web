@@ -203,6 +203,14 @@ export function PcEditAndApproveDialog({
       return toast.error("Qty setiap barang wajib diisi dan lebih dari 0.");
     if (hasUnresolvedCoa(items))
       return toast.error("Setiap barang wajib punya company (GMI/GIS).");
+    // Bukti Deklarasi wajib - tidak boleh dikosongkan. Deklarasi lama yang
+    // memang tanpa bukti tetap bisa diproses.
+    if (
+      docLabel === "Deklarasi" &&
+      attachments.length === 0 &&
+      (initial.attachments ?? []).length > 0
+    )
+      return toast.error("Bukti struk/nota wajib dilampirkan.");
     if (showPayment) {
       const paymentError = validatePcPayment(payment);
       if (paymentError) return toast.error(paymentError);
@@ -345,6 +353,7 @@ export function PcEditAndApproveDialog({
           <div className="space-y-2">
             <Label>Lampiran</Label>
             <FileDropzone
+              camera
               id="edit-approve-file-upload"
               onFiles={handleFileUpload}
               loading={uploading}

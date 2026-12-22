@@ -671,7 +671,7 @@ function PcBayar() {
         value={<span>Transfer · BCA 1234567890 a.n. Budi</span>}
       />
       <MockField
-        label="Bukti transfer (wajib utk Transfer/Overbook, opsional utk Cash)"
+        label="Bukti pembayaran (wajib)"
         delay={0.45}
         highlight
         value={

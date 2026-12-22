@@ -127,6 +127,7 @@ export function PcPengembalianForm({
           Bukti Setor/Transfer <span className="text-destructive">*</span>
         </p>
         <FileDropzone
+          camera
           id={inputId}
           onFiles={handleUpload}
           loading={uploading}

@@ -267,6 +267,11 @@ export const createDeklarasiFromSubVoucher = async (
   if (payload.items.length === 0) {
     throw new Error("Minimal harus ada 1 barang di deklarasi.");
   }
+  // Dijaga juga oleh trigger check_petty_cash_deklarasi_bukti
+  // (supabase/migrations/0032_pc_bukti_wajib.sql).
+  if (payload.attachments.length === 0) {
+    throw new Error("Bukti struk/nota wajib dilampirkan.");
+  }
 
   const template = await resolvePcAutoTemplate(
     payload.department,

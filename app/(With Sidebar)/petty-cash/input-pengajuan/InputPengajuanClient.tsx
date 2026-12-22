@@ -969,7 +969,7 @@ export default function InputPengajuanClient() {
         description="Opsional - referensi pendukung, misalnya quotation atau link produk. Format JPG, PNG, PDF, maksimal 5MB."
       >
         <div className="flex flex-col gap-4">
-          <FileDropzone onFiles={handleFileUpload} disabled={uploading} />
+          <FileDropzone camera onFiles={handleFileUpload} disabled={uploading} />
           {uploading && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -1783,6 +1783,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                     </TabsList>
                     <TabsContent value="file">
                       <FileDropzone
+                        camera
                         id="attachments"
                         multiple
                         disabled={actionLoading || isUploading}

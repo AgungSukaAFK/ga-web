@@ -2642,6 +2642,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
               <div className="space-y-2 mb-4">
                 <Label htmlFor="attachments">Tambah Lampiran</Label>
                 <FileDropzone
+                  camera
                   id="attachments"
                   multiple
                   disabled={actionLoading || isUploading}

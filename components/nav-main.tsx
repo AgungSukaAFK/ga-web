@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Loader2, type LucideIcon } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Loader2,
+  RotateCcw,
+  type LucideIcon,
+} from "lucide-react";
 
 import {
   SidebarGroup,
@@ -18,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSidebarGroupVisibility } from "@/lib/sidebar/menu-visibility";
+import { moveKey, stepKey } from "@/lib/sidebar/menu-order";
 import { setPendingNavUrl, usePendingNavUrl } from "@/lib/sidebar/nav-pending";
 
 type NavItem = {
@@ -33,26 +41,54 @@ type NavItem = {
   }[];
 };
 
+type DragState = { from: string; over: string | null };
+
+// Tipe data khusus di dataTransfer: drag grup sidebar vs drag lain (teks,
+// file, item di popover) bisa dibedakan saat dragover.
+const GROUP_DRAG_TYPE = "application/x-ga-sidebar-group";
+
+/**
+ * Pengaturan urutan dari app-sidebar.tsx (lib/sidebar/menu-order.ts).
+ * `items` yang diterima NavMain sudah terurut.
+ */
+export type NavOrdering = {
+  onReorderItems: (urls: string[]) => void;
+  itemsCustomized: boolean;
+  onResetItems: () => void;
+  canMoveGroupUp: boolean;
+  canMoveGroupDown: boolean;
+  onMoveGroup: (dir: -1 | 1) => void;
+  groupsCustomized: boolean;
+  onResetGroups: () => void;
+  /** State drag grup dibagi antar NavMain (dipegang app-sidebar). */
+  groupDrag: DragState | null;
+  setGroupDrag: (drag: DragState | null) => void;
+  groupIndexOf: (label: string) => number;
+  onDropGroup: (fromLabel: string) => void;
+};
+
 export function NavMain({
   items,
   label = "Menu",
   hideable = true,
   searching = false,
+  ordering,
 }: {
   label?: string;
   items: NavItem[];
   /**
-   * Kalau false, tombol "Atur" tidak muncul & semua item selalu tampil -
-   * dipakai utk grup "About" yang wajib selalu tampil semua (lihat
-   * app-sidebar.tsx).
+   * Kalau false, checklist tampil/sembunyi di "Atur" tidak ada & semua item
+   * selalu tampil (urutan tetap bisa diatur) - dipakai utk grup "About"
+   * yang wajib selalu tampil semua (lihat nav-config.ts).
    */
   hideable?: boolean;
   /**
    * Sedang mode pencarian: `items` sudah disaring & diurutkan oleh
    * app-sidebar.tsx, jadi tampilkan apa adanya (termasuk menu yang
-   * disembunyikan lewat "Atur") & sembunyikan tombol "Atur".
+   * disembunyikan lewat "Atur") & sembunyikan tombol "Atur" + drag grup.
    */
   searching?: boolean;
+  ordering?: NavOrdering;
 }) {
   const pathname = usePathname();
   const pendingUrl = usePendingNavUrl();
@@ -63,24 +99,93 @@ export function NavMain({
   // cukup tampilkan tombol biasa yang tampilannya sama.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const [itemDrag, setItemDrag] = useState<DragState | null>(null);
+
   const aturButtonClass =
     "group-data-[collapsible=icon]:hidden mr-1 h-6 shrink-0 px-2 text-[11px] font-medium text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
-  const showAtur = hideable && !searching;
-  const visibleItems = showAtur
-    ? items.filter((item) => !hiddenUrls.includes(item.url))
-    : items;
+  const showAtur = !searching && items.length > 0;
+  const visibleItems =
+    hideable && !searching
+      ? items.filter((item) => !hiddenUrls.includes(item.url))
+      : items;
+  const urls = items.map((item) => item.url);
+
+  // ---- Drag grup (pegang label grup, jatuhkan di grup lain) ----
+  const canDragGroup = !searching && !!ordering;
+  const groupDrag = ordering?.groupDrag ?? null;
+  const groupDropSide =
+    ordering && groupDrag && groupDrag.over === label && groupDrag.from !== label
+      ? ordering.groupIndexOf(groupDrag.from) < ordering.groupIndexOf(label)
+        ? "bottom"
+        : "top"
+      : null;
 
   return (
-    <SidebarGroup>
-      <div className="flex items-center justify-between">
-        <SidebarGroupLabel>{label}</SidebarGroupLabel>
-        {showAtur && items.length > 0 && !mounted && (
+    <SidebarGroup
+      className={cn(
+        groupDrag?.from === label && "opacity-40",
+        groupDropSide &&
+          "before:absolute before:inset-x-2 before:h-0.5 before:rounded-full before:bg-primary",
+        groupDropSide === "top" && "before:top-0",
+        groupDropSide === "bottom" && "before:bottom-0",
+      )}
+      onDragOver={
+        canDragGroup
+          ? (e) => {
+              if (!groupDrag || !e.dataTransfer.types.includes(GROUP_DRAG_TYPE))
+                return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (groupDrag.over !== label)
+                ordering?.setGroupDrag({ ...groupDrag, over: label });
+            }
+          : undefined
+      }
+      onDrop={
+        canDragGroup
+          ? (e) => {
+              if (!groupDrag || !e.dataTransfer.types.includes(GROUP_DRAG_TYPE))
+                return;
+              e.preventDefault();
+              ordering?.onDropGroup(groupDrag.from);
+              ordering?.setGroupDrag(null);
+            }
+          : undefined
+      }
+    >
+      <div className="group/label flex items-center justify-between">
+        <SidebarGroupLabel
+          draggable={canDragGroup}
+          title={canDragGroup ? "Geser untuk memindahkan grup" : undefined}
+          className={cn(
+            "grow gap-1",
+            canDragGroup && "cursor-grab active:cursor-grabbing",
+          )}
+          onDragStart={
+            canDragGroup
+              ? (e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData(GROUP_DRAG_TYPE, label);
+                  // Firefox baru mulai drag kalau ada data teks.
+                  e.dataTransfer.setData("text/plain", label);
+                  ordering?.setGroupDrag({ from: label, over: null });
+                }
+              : undefined
+          }
+          onDragEnd={canDragGroup ? () => ordering?.setGroupDrag(null) : undefined}
+        >
+          {label}
+          {canDragGroup && (
+            <GripVertical className="!size-3.5 opacity-0 transition-opacity group-hover/label:opacity-60" />
+          )}
+        </SidebarGroupLabel>
+        {showAtur && !mounted && (
           <Button variant="ghost" size="sm" className={aturButtonClass}>
             Atur
           </Button>
         )}
-        {showAtur && items.length > 0 && mounted && (
-          <Popover>
+        {showAtur && mounted && (
+          <Popover onOpenChange={() => setItemDrag(null)}>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
@@ -90,38 +195,181 @@ export function NavMain({
                 Atur
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-3">
+            <PopoverContent align="end" className="w-72 p-3">
               <div className="mb-2 space-y-1">
                 <p className="text-sm font-medium leading-none">
                   Atur menu {label}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Pilih menu yang ingin ditampilkan. Pengaturan ini hanya
-                  tersimpan di perangkat ini.
+                  {hideable
+                    ? "Centang menu yang ingin ditampilkan, geser atau pakai tombol panah untuk mengubah urutan."
+                    : "Geser atau pakai tombol panah untuk mengubah urutan."}{" "}
+                  Pengaturan ini hanya tersimpan di perangkat ini.
                 </p>
               </div>
-              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                {items.map((item) => {
-                  const hidden = hiddenUrls.includes(item.url);
-                  return (
-                    <label
-                      key={item.url}
-                      className="flex cursor-pointer items-center gap-2 text-sm"
-                    >
-                      <Checkbox
-                        checked={!hidden}
-                        onCheckedChange={(checked) =>
-                          toggleUrl(item.url, checked !== true)
-                        }
-                      />
+
+              {ordering && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-md bg-muted/60 py-1 pl-2 pr-1 text-xs">
+                  <span className="text-muted-foreground">
+                    Posisi grup <b className="text-foreground">{label}</b>
+                  </span>
+                  <div className="flex items-center">
+                    <OrderButton
+                      dir="up"
+                      label={`Naikkan grup ${label}`}
+                      disabled={!ordering.canMoveGroupUp}
+                      onClick={() => ordering.onMoveGroup(-1)}
+                    />
+                    <OrderButton
+                      dir="down"
+                      label={`Turunkan grup ${label}`}
+                      disabled={!ordering.canMoveGroupDown}
+                      onClick={() => ordering.onMoveGroup(1)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-72 space-y-0.5 overflow-y-auto pr-1">
+                {items.map((item, i) => {
+                  const hidden = hideable && hiddenUrls.includes(item.url);
+                  const dropSide =
+                    itemDrag &&
+                    itemDrag.over === item.url &&
+                    itemDrag.from !== item.url
+                      ? urls.indexOf(itemDrag.from) < i
+                        ? "bottom"
+                        : "top"
+                      : null;
+                  const content = (
+                    <>
                       {item.icon && (
                         <item.icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )}
-                      <span className="grow truncate">{item.title}</span>
-                    </label>
+                      <span
+                        className={cn(
+                          "grow truncate",
+                          hidden && "text-muted-foreground",
+                        )}
+                      >
+                        {item.title}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <div
+                      key={item.url}
+                      draggable={!!ordering}
+                      className={cn(
+                        "relative flex items-center gap-1.5 rounded-md py-0.5 pl-0.5 hover:bg-muted/60",
+                        itemDrag?.from === item.url && "opacity-40",
+                        dropSide &&
+                          "before:absolute before:inset-x-0 before:h-0.5 before:rounded-full before:bg-primary",
+                        dropSide === "top" && "before:-top-px",
+                        dropSide === "bottom" && "before:-bottom-px",
+                      )}
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", item.title);
+                        setItemDrag({ from: item.url, over: null });
+                      }}
+                      onDragOver={(e) => {
+                        if (!itemDrag) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (itemDrag.over !== item.url)
+                          setItemDrag({ ...itemDrag, over: item.url });
+                      }}
+                      onDrop={(e) => {
+                        if (!itemDrag || !ordering) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (itemDrag.from !== item.url)
+                          ordering.onReorderItems(
+                            moveKey(urls, itemDrag.from, item.url),
+                          );
+                        setItemDrag(null);
+                      }}
+                      onDragEnd={() => setItemDrag(null)}
+                    >
+                      {ordering && (
+                        <GripVertical
+                          className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground/70 active:cursor-grabbing"
+                          aria-hidden
+                        />
+                      )}
+                      {hideable ? (
+                        <label className="flex min-w-0 grow cursor-pointer items-center gap-2 py-1 text-sm">
+                          <Checkbox
+                            checked={!hidden}
+                            onCheckedChange={(checked) =>
+                              toggleUrl(item.url, checked !== true)
+                            }
+                          />
+                          {content}
+                        </label>
+                      ) : (
+                        <span className="flex min-w-0 grow items-center gap-2 py-1 text-sm">
+                          {content}
+                        </span>
+                      )}
+                      {ordering && (
+                        <div className="flex shrink-0 items-center">
+                          <OrderButton
+                            dir="up"
+                            label={`Naikkan ${item.title}`}
+                            disabled={i === 0}
+                            onClick={() =>
+                              ordering.onReorderItems(
+                                stepKey(urls, item.url, -1),
+                              )
+                            }
+                          />
+                          <OrderButton
+                            dir="down"
+                            label={`Turunkan ${item.title}`}
+                            disabled={i === items.length - 1}
+                            onClick={() =>
+                              ordering.onReorderItems(
+                                stepKey(urls, item.url, 1),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
+
+              {ordering &&
+                (ordering.itemsCustomized || ordering.groupsCustomized) && (
+                  <div className="mt-2 flex flex-wrap justify-end gap-1 border-t pt-2">
+                    {ordering.groupsCustomized && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={ordering.onResetGroups}
+                      >
+                        <RotateCcw className="mr-1 h-3.5 w-3.5" /> Urutan grup
+                        bawaan
+                      </Button>
+                    )}
+                    {ordering.itemsCustomized && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={ordering.onResetItems}
+                      >
+                        <RotateCcw className="mr-1 h-3.5 w-3.5" /> Urutan menu
+                        bawaan
+                      </Button>
+                    )}
+                  </div>
+                )}
             </PopoverContent>
           </Popover>
         )}
@@ -186,5 +434,33 @@ export function NavMain({
         })}
       </SidebarMenu>
     </SidebarGroup>
+  );
+}
+
+function OrderButton({
+  dir,
+  label,
+  disabled,
+  onClick,
+}: {
+  dir: "up" | "down";
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const Icon = dir === "up" ? ChevronUp : ChevronDown;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-6 w-6 text-muted-foreground"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+    >
+      <Icon className="h-3.5 w-3.5" />
+    </Button>
   );
 }

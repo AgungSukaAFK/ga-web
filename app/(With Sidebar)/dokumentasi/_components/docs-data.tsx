@@ -540,7 +540,7 @@ export const FLOWS: Record<FlowId, Flow> = {
         summary: (
           <>
             Finance mencairkan dana sesuai metode. Bukti {b("wajib")} untuk
-            Transfer & Overbook, {b("opsional")} untuk Cash.
+            semua metode.
           </>
         ),
         details: [
@@ -551,8 +551,8 @@ export const FLOWS: Record<FlowId, Flow> = {
             menandai selesai; yang tercatat di tarikan adalah metode final ini.
           </>,
           <>
-            Bukti pembayaran wajib dilampirkan untuk Transfer & Overbook. Untuk
-            Cash boleh tanpa lampiran (mis. bukti serah terima menyusul).
+            Bukti pembayaran wajib dilampirkan untuk Transfer, Cash, dan
+            Overbook. Untuk Cash, lampirkan bukti serah terima uang.
           </>,
           <>Setelah ditandai selesai, pemohon mendapat notifikasi dan tarikan boleh dideklarasikan.</>,
           <>Tarikan yang Pengajuannya sedang diajukan pembatalan tidak bisa dibayar sampai permintaan pembatalannya diproses.</>,
@@ -575,6 +575,7 @@ export const FLOWS: Record<FlowId, Flow> = {
         ),
         details: [
           <>Pilih tarikan berstatus Selesai (sudah dibayar). Qty, harga, dan catatan boleh disesuaikan dengan struk asli; nama barang dan UoM tetap mengikuti tarikannya.</>,
+          <>Bukti struk/nota wajib dilampirkan, minimal 1 file.</>,
           <>Total Deklarasi tidak boleh melebihi nominal tarikan.</>,
           <>
             Deklarasi punya jalur approval sendiri (Template &quot;Approval
@@ -678,7 +679,7 @@ export const ROLE_INFO: Record<
     tasks: [
       { text: "Approve PO dengan bukti pembayaran (DP/BP bila ada)", jump: { flow: "po", step: 2 } },
       { text: "Pahami 4 jalur pembayaran PO", anchor: "pembayaran" },
-      { text: "Bayar tarikan Petty Cash sesuai metode (bukti wajib utk Transfer/Overbook)", jump: { flow: "pc", step: 5 } },
+      { text: "Bayar tarikan Petty Cash sesuai metode (bukti wajib)", jump: { flow: "pc", step: 5 } },
       { text: "Setujui/tolak permintaan pembatalan & konfirmasi pengembalian dana", anchor: "aturan-pc" },
       { text: "Jadi approver wajib di Approval Deklarasi Petty Cash", jump: { flow: "pc", step: 6 } },
       { text: "Download Excel semua dokumen Petty Cash", anchor: "aturan-pc" },
@@ -909,7 +910,7 @@ export const PC_RULES: PcRule[] = [
     ),
     points: [
       <>{b("Transfer")}: wajib pilih rekening tujuan dari rekening tersimpan pemohon (Profile → Rekening Bank). Nomor rekening tampil di antrian & form pembayaran Finance.</>,
-      <>{b("Cash")}: diambil tunai. Bukti pembayaran opsional.</>,
+      <>{b("Cash")}: diambil tunai. Bukti pembayaran (serah terima) wajib.</>,
       <>{b("Overbook")}: pemindahbukuan antar rekening internal. Bukti pembayaran wajib.</>,
       <>Ganti metode: approver Voucher lewat &quot;Edit &amp; Setujui&quot;; GA/Finance/Admin/approver lewat tombol &quot;Ubah Metode Pencairan&quot; di detail Voucher; Finance juga bisa mengoreksi di form pembayaran.</>,
       <>Metode final setiap tarikan tercatat di detail Sub-Voucher, cetakan Voucher/Sub-Voucher, dan Excel.</>,
@@ -1144,7 +1145,7 @@ export const FAQS: { q: string; a: React.ReactNode; tags: RoleId[] }[] = [
   },
   {
     q: "Apakah bukti pembayaran selalu wajib?",
-    a: <>Wajib untuk Transfer dan Overbook. Untuk Cash boleh tanpa lampiran.</>,
+    a: <>Ya, untuk semua metode: Transfer, Cash, dan Overbook. Untuk Cash, lampirkan bukti serah terima uang.</>,
     tags: ["finance"],
   },
   {

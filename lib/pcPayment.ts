@@ -12,7 +12,6 @@ import {
   PcApproverIdentity,
 } from "@/lib/pcApprovalFlow";
 import { PcPaymentInfo, PcPaymentMethod } from "@/type";
-import { PC_PAYMENT_METHOD_OPTIONS } from "@/type/enum";
 import {
   isFinanceDepartment,
   isGADepartment,
@@ -34,13 +33,6 @@ export const pickPcPayment = (
   bank_account_number: doc?.bank_account_number ?? null,
   bank_account_holder_name: doc?.bank_account_holder_name ?? null,
 });
-
-/** Bukti pembayaran Finance wajib utk metode ini? (Transfer & Overbook wajib, Cash opsional) */
-export const isPcPaymentProofRequired = (
-  method: PcPaymentMethod | null | undefined,
-): boolean =>
-  PC_PAYMENT_METHOD_OPTIONS.find((o) => o.value === method)?.proofRequired ??
-  true;
 
 /** "BCA 1234567890 a.n. Budi" - kosong kalau bukan Transfer / data rekening tidak lengkap. */
 export const formatPcBankAccount = (

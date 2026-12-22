@@ -24,7 +24,7 @@
 // RPC mark_petty_cash_sub_voucher_paid - baru setelah itu "Selesai" & boleh
 // dideklarasikan. Finance mencatat metode pencairan final (Transfer/Cash/
 // Overbook, default = rencana di Voucher) + rekening; bukti wajib utk
-// Transfer & Overbook, opsional utk Cash (lihat lib/pcPayment.ts).
+// semua metode, termasuk Cash (lihat lib/pcPayment.ts).
 // "Dibatalkan" = Pengajuan-nya dibatalkan sebelum tarikan ini dibayar
 // (services/pettyCashPembatalanService.ts) - budget-nya sudah di-refund.
 
@@ -320,9 +320,8 @@ export const createSubVoucher = async (
 /**
  * Selesaikan pembayaran Sub-Voucher (Finance/admin only, dijamin di RPC -
  * lihat mark_petty_cash_sub_voucher_paid,
- * supabase/migrations/0015_petty_cash_revisi.sql). `payment` = metode final
- * yang dipakai Finance; bukti wajib utk Transfer & Overbook, opsional utk
- * Cash (dicek ulang di RPC). Ditolak selama Pengajuan-nya sedang diajukan
+ * supabase/migrations/0032_pc_bukti_wajib.sql). `payment` = metode final
+ * yang dipakai Finance; bukti wajib utk semua metode (dicek ulang di RPC). Ditolak selama Pengajuan-nya sedang diajukan
  * pembatalan.
  */
 export const markSubVoucherPaid = async (
@@ -330,6 +329,9 @@ export const markSubVoucherPaid = async (
   paymentProof: Attachment[],
   payment: PcPaymentInfo,
 ): Promise<void> => {
+  if (paymentProof.length === 0) {
+    throw new Error("Bukti pembayaran wajib dilampirkan.");
+  }
   const { data, error } = await supabase.rpc(
     "mark_petty_cash_sub_voucher_paid",
     {

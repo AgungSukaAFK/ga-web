@@ -751,7 +751,25 @@ export default function PcApprovalTemplateClient() {
             >
               <Trash2 className="mr-2 h-4 w-4" /> Hapus
             </Button>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={
+                  !!detailTemplate && togglingId === detailTemplate.id
+                }
+                onClick={() => {
+                  if (!detailTemplate) return;
+                  setToggleTarget(detailTemplate);
+                  setDetailTemplate(null);
+                }}
+              >
+                {detailTemplate?.is_active ? (
+                  <PowerOff className="mr-2 h-4 w-4" />
+                ) : (
+                  <Power className="mr-2 h-4 w-4" />
+                )}
+                {detailTemplate?.is_active ? "Nonaktifkan" : "Aktifkan"}
+              </Button>
               <Button
                 variant="outline"
                 onClick={() =>

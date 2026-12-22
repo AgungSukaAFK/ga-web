@@ -3024,6 +3024,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                       Tambah Lampiran PO
                     </Label>
                     <FileDropzone
+                      camera
                       id="po-attachment-upload"
                       className="mt-1"
                       onFiles={(files) => handleAttachmentUpload(files, "po")}
@@ -3069,6 +3070,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                       Tambah Lampiran Finance
                     </Label>
                     <FileDropzone
+                      camera
                       id="finance-attachment-upload"
                       className="mt-1"
                       onFiles={(files) => handleAttachmentUpload(files, "finance")}
@@ -3148,6 +3150,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                         2. Unggah file
                       </Label>
                       <FileDropzone
+                        camera
                         id="purchasing-attachment-upload"
                         onFiles={handlePurchasingAttachmentUpload}
                         disabled={!purchasingAttachmentType}
@@ -3564,6 +3567,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                     Bukti Pembayaran (wajib)
                   </Label>
                   <FileDropzone
+                    camera
                     id="payment-proof-upload"
                     className="mt-1"
                     onFiles={(files) => setPaymentProofFile(files[0])}
@@ -4379,6 +4383,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                           : "Bukti Pengiriman (wajib)"}
                       </Label>
                       <FileDropzone
+                        camera
                         id="delivery-file"
                         multiple
                         onFiles={setDeliveryFiles}

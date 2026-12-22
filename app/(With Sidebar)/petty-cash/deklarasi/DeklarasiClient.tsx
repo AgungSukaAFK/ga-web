@@ -369,6 +369,9 @@ export default function DeklarasiClient() {
     if (rows.some((r) => !Number(r.qty) || Number(r.qty) <= 0)) {
       return toast.error("Qty setiap barang wajib diisi dan lebih dari 0.");
     }
+    if (attachments.length === 0) {
+      return toast.error("Bukti struk/nota wajib dilampirkan.");
+    }
     if (overLimit) {
       return toast.error("Total Deklarasi melebihi nominal tarikan.", {
         description: `Maksimal ${formatCurrency(selected.amount)}.`,
@@ -1184,11 +1187,10 @@ export default function DeklarasiClient() {
               <div className="space-y-2">
                 <Label>
                   Bukti Struk/Nota Asli{" "}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    (Opsional)
-                  </span>
+                  <span className="text-destructive">*</span>
                 </Label>
                 <FileDropzone
+                  camera
                   id="deklarasi-file-upload"
                   onFiles={handleFileUpload}
                   loading={uploading}

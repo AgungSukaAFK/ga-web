@@ -2154,6 +2154,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                   </SearchableSelectContent>
                 </SearchableSelect>
                 <FileDropzone
+                  camera
                   id="purchasing-attachment-upload"
                   className="flex-1"
                   onFiles={handlePurchasingAttachmentUpload}
@@ -2180,6 +2181,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
               <div>
                 <Label htmlFor="po-attachment-upload">Lampiran PO</Label>
                 <FileDropzone
+                  camera
                   id="po-attachment-upload"
                   className="mt-1"
                   onFiles={(files) => handleAttachmentUpload(files, "po")}
@@ -2204,6 +2206,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                   Lampiran Finance
                 </Label>
                 <FileDropzone
+                  camera
                   id="finance-attachment-upload"
                   className="mt-1"
                   onFiles={(files) => handleAttachmentUpload(files, "finance")}

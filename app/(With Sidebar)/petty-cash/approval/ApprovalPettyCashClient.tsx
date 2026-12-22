@@ -14,7 +14,7 @@
 // bukan approval sekuensial per-dokumen, tapi antrian pembayaran Finance
 // (department "Finance" + role "approver", atau admin) atas Sub-Voucher yang
 // sudah "Menunggu Pembayaran" (lihat komentar PettyCashSubVoucher,
-// type/index.ts). Menyelesaikan pembayaran WAJIB sertakan bukti transfer -
+// type/index.ts). Menyelesaikan pembayaran WAJIB sertakan bukti -
 // dijamin di RPC mark_petty_cash_sub_voucher_paid, bukan cuma validasi UI.
 //
 // Sesi ke-5 ("Konfirmasi Pengembalian Dana") kebalikan dari sesi ke-4 -
@@ -1318,8 +1318,8 @@ export default function ApprovalPettyCashClient() {
             </DialogTitle>
             <DialogDescription>
               Dari Voucher {selectedPayment?.petty_cash_voucher?.kode_voucher || "-"}
-              . Pastikan metode & rekening sesuai, lalu unggah bukti (wajib
-              utk Transfer/Overbook, opsional utk Cash).
+              . Pastikan metode & rekening sesuai, lalu unggah bukti
+              pembayaran (wajib untuk semua metode).
             </DialogDescription>
           </DialogHeader>
 

@@ -188,9 +188,14 @@ sendiri. Kalau sistem baru butuh switch di banyak tempat, tambahkan
   URL dan istilah sistem baru. Tanpa itu, pencarian hanya cocok ke judul.
 
 #### "Atur" menu per grup
-Tombol ghost kecil "Atur" di kanan label grup → popover checklist menu.
-Disimpan per perangkat, sinkron antar tab. Grup wajib (About) memakai
-`hideable={false}`. Saat mencari, menu tersembunyi tetap ikut dicari.
+Tombol ghost kecil "Atur" di kanan label grup → popover checklist menu +
+pengatur urutan: tiap baris bisa digeser (grip) atau pakai tombol ▲▼, dan
+baris "Posisi grup" untuk naik/turunkan grupnya. Grup juga bisa digeser
+langsung dengan memegang label grup di sidebar. Tombol "Urutan … bawaan"
+muncul kalau urutan sudah diubah. Disimpan per perangkat, sinkron antar tab
+(`lib/sidebar/menu-order.ts`). Grup wajib (About) memakai `hideable={false}`:
+tanpa checklist, urutan tetap bisa diatur. Saat mencari, menu tersembunyi
+tetap ikut dicari dan urutan mengikuti relevansi.
 
 #### Feedback navigasi
 - `setPendingNavUrl(url)` saat menu diklik → item langsung aktif
@@ -1211,6 +1216,7 @@ Semua bisa diatur user sendiri, disimpan per perangkat:
 | Jenis font                     | Geist, Inter, Plus Jakarta Sans, Poppins, Nunito, Roboto, Atkinson Hyperlegible, Font Sistem | Top bar "Tampilan", profil, auth | `font-family` |
 | Ukuran font                    | Kecil 87.5%, Menengah, Besar 112.5%, Sangat Besar 125% | Top bar "Tampilan", profil, auth | `font-size`         |
 | Menu sidebar tersembunyi       | per grup                                             | Tombol "Atur"          | `ga-sidebar-hidden-menu`         |
+| Urutan grup & menu sidebar     | urutan grup + urutan item per grup                   | Tombol "Atur" / geser label grup | `ga-sidebar-menu-order` |
 | Query cari menu                | –                                                    | Sidebar                | `ga-sidebar-search`              |
 | Riwayat global search          | dokumen terakhir dibuka + query terakhir, per akun   | Global search ("Hapus riwayat") | `ga-global-search-history:<userId>` |
 | Urutan kolom tabel             | per tabel                                            | Geser header tabel     | `table-column-order:<tabel>`     |

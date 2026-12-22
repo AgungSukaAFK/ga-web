@@ -926,7 +926,7 @@ export type PcApprovalLevel = "Dicek Oleh" | "Disetujui Oleh" | "Dijalankan Oleh
 // Finance, dan dicatat final oleh Finance saat membayar tarikan. Transfer =
 // ke rekening requester (wajib bank/nomor/atas nama, snapshot dari
 // user_bank_accounts); Overbook = pemindahbukuan antar rekening internal.
-// Bukti pembayaran wajib utk Transfer & Overbook, opsional utk Cash.
+// Bukti pembayaran wajib utk semua metode.
 export type PcPaymentMethod = "Transfer" | "Cash" | "Overbook";
 
 export interface PcPaymentInfo {
@@ -1271,7 +1271,7 @@ export interface PettyCashSubVoucher extends PcPaymentInfo {
   // services/pettyCashSubVoucherService.ts).
   status: string;
   // Bukti transfer/pembayaran dari Finance (mark_petty_cash_sub_voucher_paid,
-  // RPC) - wajib utk Transfer/Overbook, opsional utk Cash. Kosong selama
+  // RPC) - wajib utk semua metode (data Cash lama bisa kosong). Kosong selama
   // masih 'Menunggu Pembayaran'.
   payment_proof: Attachment[];
   paid_at: string | Date | null;

@@ -1741,6 +1741,7 @@ export default function MrManagementClient() {
                 File Bukti Penerimaan / Bukti Foto
               </Label>
               <FileDropzone
+                camera
                 id="admin-item-bast-file"
                 multiple
                 onFiles={setBastFiles}
