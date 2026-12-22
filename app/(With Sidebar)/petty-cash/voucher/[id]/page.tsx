@@ -70,6 +70,7 @@ import {
 } from "@/type/enum";
 import { isMyApprovalTurn } from "@/lib/pcApprovalFlow";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
 import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
@@ -429,6 +430,8 @@ function VoucherDetailContent({ id }: { id: string }) {
             site={doc.site}
             budgetName={doc.petty_cash_budget?.name}
             budgetRemaining={doc.petty_cash_budget?.current_budget}
+            budgetCheckAmount={pcBudgetCheckAmount("voucher", doc)}
+            budgetCheckLabel={doc.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"}
             penggunaBudgetName={doc.petty_cash_pengajuan?.pengguna_budget_nama}
             neededDate={doc.needed_date}
             weekOfMonth={doc.week_of_month}

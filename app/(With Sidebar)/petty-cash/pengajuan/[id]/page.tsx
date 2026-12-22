@@ -61,6 +61,7 @@ import {
   PcPembatalanStatus,
 } from "@/components/petty-cash/PcPembatalan";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
 import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
@@ -376,6 +377,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
             site={doc.site}
             budgetName={doc.petty_cash_budget?.name}
             budgetRemaining={doc.petty_cash_budget?.current_budget}
+            budgetCheckAmount={pcBudgetCheckAmount("pengajuan", doc)}
             penggunaBudgetName={doc.pengguna_budget_nama}
             neededDate={doc.needed_date}
             weekOfMonth={doc.week_of_month}

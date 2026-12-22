@@ -134,6 +134,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
 import { PcEskalasiBadge } from "@/components/petty-cash/PcEskalasiBadge";
 import {
   PcAjukanPembatalanButton,
@@ -1437,6 +1438,7 @@ export default function PengajuanSayaClient() {
                       site={selectedPengajuan.site}
                       budgetName={selectedPengajuan.petty_cash_budget?.name}
                       budgetRemaining={selectedPengajuan.petty_cash_budget?.current_budget}
+                      budgetCheckAmount={pcBudgetCheckAmount("pengajuan", selectedPengajuan)}
                       penggunaBudgetName={selectedPengajuan.pengguna_budget_nama}
                       neededDate={selectedPengajuan.needed_date}
                       weekOfMonth={selectedPengajuan.week_of_month}
@@ -1492,6 +1494,8 @@ export default function PengajuanSayaClient() {
                         site={selectedVoucher.site}
                         budgetName={selectedVoucher.petty_cash_budget?.name}
                         budgetRemaining={selectedVoucher.petty_cash_budget?.current_budget}
+                        budgetCheckAmount={pcBudgetCheckAmount("voucher", selectedVoucher)}
+                        budgetCheckLabel={selectedVoucher.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"}
                         neededDate={selectedVoucher.needed_date}
                         weekOfMonth={selectedVoucher.week_of_month}
                         payment={pickPcPayment(selectedVoucher)}

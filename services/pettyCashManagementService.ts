@@ -60,7 +60,9 @@ const STAGE_QUERY: Record<
   },
   voucher: {
     table: "petty_cash_voucher",
-    select: VOUCHER_LIST_SELECT,
+    // + tarikan (sub-voucher) supaya sisa Voucher Approved bisa dihitung utk
+    // peringatan budget tidak mencukupi (pcBudgetCheckAmount).
+    select: `${VOUCHER_LIST_SELECT}, petty_cash_sub_voucher(id, kode_sub_voucher, amount, status, created_at)`,
     companyColumn: "company_code",
     kodeColumn: "kode_voucher",
     sortColumns: {

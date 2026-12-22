@@ -87,6 +87,7 @@ import {
   PcDocType,
 } from "@/type";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
 import { PcAdminDeleteDialog } from "@/components/petty-cash/PcAdminDeleteDialog";
 import { PcEskalasiBadge } from "@/components/petty-cash/PcEskalasiBadge";
 import { PcExcelExportDialog } from "@/components/petty-cash/PcExcelExportDialog";
@@ -782,6 +783,18 @@ export default function PettyCashManagementClient() {
                 site={(selected as any).site}
                 budgetName={getBudget(stage, selected)?.name}
                 budgetRemaining={getBudget(stage, selected)?.current_budget}
+                budgetCheckAmount={
+                  stage === "pengajuan" || stage === "voucher"
+                    ? pcBudgetCheckAmount(stage, selected as any)
+                    : null
+                }
+                budgetCheckLabel={
+                  stage === "voucher"
+                    ? (selected as any).status === "Approved"
+                      ? "Sisa Voucher belum ditarik"
+                      : "Total Voucher"
+                    : undefined
+                }
                 penggunaBudgetName={
                   stage === "pengajuan"
                     ? (selected as PettyCashPengajuan).pengguna_budget_nama

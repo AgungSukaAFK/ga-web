@@ -90,6 +90,7 @@ import {
   hasUnresolvedCoa,
 } from "@/components/petty-cash/PcItemsEditor";
 import { PcCoaBreakdown } from "@/components/petty-cash/PcCoaBreakdown";
+import { PcBudgetWarning } from "@/components/petty-cash/PcBudgetWarning";
 import { PcPengajuanTemplatePicker } from "@/components/petty-cash/PcPengajuanTemplatePicker";
 import {
   PcPenggunaBudget,
@@ -642,6 +643,11 @@ export default function InputPengajuanClient() {
                   : "-"}
               </span>
             </div>
+            <PcBudgetWarning
+              amount={totalAmount}
+              budgetRemaining={resolvedBudget?.current_budget}
+              budgetName={resolvedBudget?.name}
+            />
           </div>
         ),
       }}

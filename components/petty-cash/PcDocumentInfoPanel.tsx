@@ -28,6 +28,7 @@ import {
   PettyCashPengajuanItem,
 } from "@/type";
 import { PcPaymentInfoView } from "./PcPaymentInfoView";
+import { PcBudgetWarning } from "./PcBudgetWarning";
 import { formatCurrency } from "@/lib/utils";
 import { getPcApprovalLevel } from "@/lib/pcApprovalFlow";
 import { AdminApprovalNote } from "@/components/admin-approval-note";
@@ -78,6 +79,12 @@ interface PcDocumentInfoPanelProps {
   site?: string | null;
   budgetName?: string | null;
   budgetRemaining?: number | null;
+  // Nominal yang dibandingkan dgn budgetRemaining utk peringatan "budget
+  // tidak mencukupi" (lihat pcBudgetCheckAmount, PcBudgetWarning.tsx).
+  // undefined/null = tidak dicek (mis. Sub-Voucher/Deklarasi, budget-nya
+  // sudah terpotong).
+  budgetCheckAmount?: number | null;
+  budgetCheckLabel?: string;
   // Pengguna Budget (lihat PettyCashPengajuan.pengguna_budget_*) - kosong
   // (dokumen lama/tidak di-join) = field disembunyikan.
   penggunaBudgetName?: string | null;
@@ -111,6 +118,8 @@ export function PcDocumentInfoPanel({
   site,
   budgetName,
   budgetRemaining,
+  budgetCheckAmount,
+  budgetCheckLabel,
   penggunaBudgetName,
   neededDate,
   weekOfMonth,
@@ -128,6 +137,12 @@ export function PcDocumentInfoPanel({
 }: PcDocumentInfoPanelProps) {
   return (
     <div className="space-y-5">
+      <PcBudgetWarning
+        amount={budgetCheckAmount}
+        budgetRemaining={budgetRemaining}
+        budgetName={budgetName}
+        amountLabel={budgetCheckLabel}
+      />
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 rounded-md border p-4 bg-muted/20">
         <InfoField
           icon={User}

@@ -96,6 +96,7 @@ import {
 import { isPcFinanceApprover } from "@/lib/constants/departments";
 import { pickPcPayment, resolveSubVoucherPayment } from "@/lib/pcPayment";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
 import { PcEskalasiBadge } from "@/components/petty-cash/PcEskalasiBadge";
 import { PcPaymentInfoView } from "@/components/petty-cash/PcPaymentInfoView";
 import { PcPembatalanConfirmPanel } from "@/components/petty-cash/PcPembatalanConfirmPanel";
@@ -1076,6 +1077,10 @@ export default function ApprovalPettyCashClient() {
               budgetRemaining={
                 selectedPengajuan.petty_cash_budget?.current_budget
               }
+              budgetCheckAmount={pcBudgetCheckAmount(
+                "pengajuan",
+                selectedPengajuan,
+              )}
               penggunaBudgetName={selectedPengajuan.pengguna_budget_nama}
               neededDate={selectedPengajuan.needed_date}
               weekOfMonth={selectedPengajuan.week_of_month}
@@ -1170,6 +1175,10 @@ export default function ApprovalPettyCashClient() {
               budgetName={selectedVoucher.petty_cash_budget?.name}
               budgetRemaining={
                 selectedVoucher.petty_cash_budget?.current_budget
+              }
+              budgetCheckAmount={pcBudgetCheckAmount("voucher", selectedVoucher)}
+              budgetCheckLabel={
+                selectedVoucher.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"
               }
               neededDate={selectedVoucher.needed_date}
               weekOfMonth={selectedVoucher.week_of_month}

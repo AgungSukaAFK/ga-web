@@ -392,6 +392,13 @@ export const FLOWS: Record<FlowId, Flow> = {
             {b("Template Pengajuan")} pribadi supaya tidak input ulang.
           </>,
           <>Lampiran (quotation, link produk, dll.) opsional, maksimal 5MB per file.</>,
+          <>
+            Kalau total pengajuan melebihi sisa budget, muncul peringatan
+            kuning {b("Budget tidak mencukupi")} di ringkasan form beserta
+            kekurangannya. Peringatan ini {b("tidak memblokir")}: pengajuan
+            tetap bisa dikirim, tapi dana hanya bisa ditarik sebatas sisa budget
+            sampai budget ditambah GA/Admin.
+          </>,
         ],
         status: { to: "In Approval", domain: "pc" },
         tip: (
@@ -434,6 +441,12 @@ export const FLOWS: Record<FlowId, Flow> = {
             sebagai Pengajuan baru.
           </>,
           <>Pengajuan bertanda Eskalasi tampil dengan badge merah di antrian supaya diprioritaskan.</>,
+          <>
+            Kalau total dokumen melebihi sisa budget, peringatan{" "}
+            {b("Budget tidak mencukupi")} tampil paling atas di dialog approval
+            (juga di approval Voucher). Approver tetap bisa menyetujui atau
+            menolak; peringatan ini hanya informasi.
+          </>,
         ],
         status: { from: "In Approval", to: "Approved", domain: "pc" },
         visual: "pc-approval-pengajuan",
@@ -522,7 +535,8 @@ export const FLOWS: Record<FlowId, Flow> = {
           <>Tarikan dipilih per barang/qty (boleh sebagian), bukan nominal bebas. Sisanya bisa ditarik lain kali.</>,
           <>
             Nominal tarikan {b("langsung memotong Budget")} departemen. Tarikan
-            ditolak kalau sisa budget tidak cukup.
+            ditolak kalau sisa budget tidak cukup. Kurangi qty/barang supaya
+            muat di sisa budget; sisanya bisa ditarik setelah budget ditambah.
           </>,
           <>Dialog Tarik Dana menampilkan metode pencairan yang akan dipakai Finance.</>,
           <>Tarikan baru belum berarti dana sudah diterima: statusnya Menunggu Pembayaran sampai Finance membayar.</>,
@@ -1122,6 +1136,11 @@ export const FAQS: { q: string; a: React.ReactNode; tags: RoleId[] }[] = [
     q: "Mengapa saya tidak bisa membuat Pengajuan Petty Cash baru?",
     a: <>Ada 3 kemungkinan: departemen Anda belum punya Template Approval Pengajuan, belum punya Budget Petty Cash aktif, atau Anda masih punya tarikan dana (Sub-Voucher) yang belum dideklarasikan. Selesaikan Deklarasinya dulu, atau hubungi GA/Admin. Khusus user GA & Admin, alasan ketiga tidak memblokir. Pengajuannya otomatis ditandai Eskalasi.</>,
     tags: ["requester", "ga", "admin"],
+  },
+  {
+    q: "Ada peringatan \"Budget tidak mencukupi\". Apa artinya?",
+    a: <>Total Pengajuan/Voucher (atau sisa Voucher yang belum ditarik) melebihi sisa budget departemen saat ini. Peringatan ini muncul saat membuat Pengajuan, di halaman detail, dan di dialog approval, tapi tidak memblokir: dokumen tetap bisa dikirim dan disetujui. Budget baru dipotong saat Tarik Dana, dan tarikan hanya bisa sebatas sisa budget. Minta GA/Admin menambah budget, atau tarik sebagian dulu.</>,
+    tags: ["requester", "approver", "ga", "admin"],
   },
   {
     q: "Apa itu Eskalasi dan siapa yang bisa memakainya?",
