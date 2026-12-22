@@ -77,6 +77,7 @@ import {
   formatAge,
 } from "@/lib/utils";
 import { lineTotal } from "@/lib/money";
+import { canCreateMr } from "@/lib/constants/mr";
 import { PicPoPopover } from "@/components/pic-po-popover";
 import { PicGaPopover } from "@/components/pic-ga-popover";
 import { Badge } from "@/components/ui/badge";
@@ -1101,7 +1102,7 @@ export function MaterialRequestContent({
       }
       cardAction={
         currentUser &&
-        (currentUser.role === "requester" || currentUser.role === "admin") && (
+        canCreateMr(currentUser.role) && (
           <Button asChild>
             <Link href="/material-request/buat">
               <Plus className="mr-2 h-4 w-4" /> Buat Material Request

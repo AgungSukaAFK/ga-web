@@ -31,6 +31,7 @@ import { THEME_OPTIONS } from "@/components/theme-switcher";
 import { scoreMenuItem } from "@/lib/sidebar/menu-search";
 import type { NavGroup, NavProfile } from "@/lib/sidebar/nav-config";
 import { formatCurrency } from "@/lib/utils";
+import { canCreateMr } from "@/lib/constants/mr";
 import {
   type GlobalSearchKind,
   type GlobalSearchRow,
@@ -199,7 +200,7 @@ const QUICK_ACTIONS: QuickAction[] = [
     keywords: ["buat mr", "mr baru", "tambah mr", "ajukan mr", "new mr", "create", "baru"],
     featured: true,
     // Sama dengan tombol "Buat Material Request" (MaterialRequestClient.tsx).
-    visible: (p) => p?.role === "requester" || p?.role === "admin",
+    visible: (p) => canCreateMr(p?.role),
   },
   {
     id: "buat-po",

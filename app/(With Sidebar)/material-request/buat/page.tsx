@@ -52,6 +52,7 @@ import {
   Link2,
   Paperclip,
   Send,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -93,6 +94,7 @@ import { AssetGoodsBadge } from "@/components/asset-goods-badge";
 import {
   MR_KATEGORI_OPTIONS,
   WAJIB_LAMPIRAN_KATEGORI,
+  canCreateMr,
 } from "@/lib/constants/mr";
 import {
   applyMrHistory,
@@ -173,6 +175,11 @@ export default function BuatMRPage() {
   const [tujuanSamaDenganLokasi, setTujuanSamaDenganLokasi] = useState(true);
 
   const [isLourdes, setIsLourdes] = useState(false);
+  // Hanya role di MR_CREATOR_ROLES yang boleh membuat MR - database juga
+  // menolak insert dari role lain (0033_mr_insert_role.sql).
+  const [access, setAccess] = useState<"loading" | "allowed" | "denied">(
+    "loading",
+  );
   const [userProfile, setUserProfile] = useState<{
     nama: string;
     department: string;
@@ -296,6 +303,7 @@ export default function BuatMRPage() {
   // Template MR). Pakai window.location, bukan useSearchParams, supaya
   // halaman ini tidak perlu dibungkus Suspense.
   useEffect(() => {
+    if (access !== "allowed") return;
     const templateId = Number(
       new URLSearchParams(window.location.search).get("template"),
     );
@@ -303,7 +311,7 @@ export default function BuatMRPage() {
     fetchMrTemplateById(templateId)
       .then(handleApplyTemplate)
       .catch(() => toast.error("Template MR tidak ditemukan."));
-  }, []);
+  }, [access]);
 
   const handleDraftDiscussionSubmit = (payload: DiscussionSubmitPayload) => {
     const entry: Discussion = {
@@ -351,6 +359,11 @@ export default function BuatMRPage() {
     const fetchUserData = async () => {
       try {
         const profile = await getActiveUserProfile();
+        if (!canCreateMr(profile?.role)) {
+          setAccess("denied");
+          return;
+        }
+        setAccess("allowed");
         if (
           profile &&
           profile.department &&
@@ -391,6 +404,7 @@ export default function BuatMRPage() {
           toast.warning("Profil belum lengkap.");
         }
       } catch (error: any) {
+        setAccess("denied");
         toast.error("Gagal mengambil profil user", {
           description: error.message,
         });
@@ -996,6 +1010,34 @@ export default function BuatMRPage() {
       targetId: "mr-section-attachments",
     },
   ];
+
+  if (access === "loading") {
+    return (
+      <Content title="Buat Material Request" className="col-span-12">
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="animate-spin h-6 w-6 text-primary" />
+        </div>
+      </Content>
+    );
+  }
+
+  if (access === "denied") {
+    return (
+      <Content
+        title="Buat Material Request"
+        description="Khusus untuk Requester dan Admin."
+        className="col-span-12"
+      >
+        <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
+          <ShieldAlert className="h-10 w-10" />
+          <p className="text-sm">Anda tidak memiliki akses untuk membuat MR.</p>
+          <Button variant="outline" onClick={() => router.push("/material-request")}>
+            Kembali ke Daftar MR
+          </Button>
+        </div>
+      </Content>
+    );
+  }
 
   return (
     <>

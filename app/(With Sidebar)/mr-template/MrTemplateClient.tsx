@@ -46,7 +46,7 @@ import {
 import { parseRichValue, stringifyRichContent } from "@/lib/rich-content";
 import { createClient } from "@/lib/supabase/client";
 import { canManageMrTemplate } from "@/lib/constants/departments";
-import { MR_KATEGORI_OPTIONS } from "@/lib/constants/mr";
+import { MR_KATEGORI_OPTIONS, canCreateMr } from "@/lib/constants/mr";
 import { formatCurrency } from "@/lib/utils";
 import { lineTotal, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
@@ -96,6 +96,8 @@ export default function MrTemplateClient() {
   // Remount BarangSearchCombobox tiap kali barang ditambahkan supaya
   // pencariannya kosong lagi.
   const [barangPickerKey, setBarangPickerKey] = useState(0);
+  // GA approver boleh kelola template tapi tidak boleh membuat MR.
+  const [canUseTemplate, setCanUseTemplate] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -132,6 +134,7 @@ export default function MrTemplateClient() {
         return;
       }
       setUserId(user.id);
+      setCanUseTemplate(canCreateMr(profile?.role));
       setCheckingAccess(false);
       loadData();
     };
@@ -390,13 +393,15 @@ export default function MrTemplateClient() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-center gap-1">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleUse(t)}
-                        >
-                          <PlayCircle className="h-4 w-4 mr-1" /> Gunakan
-                        </Button>
+                        {canUseTemplate && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleUse(t)}
+                          >
+                            <PlayCircle className="h-4 w-4 mr-1" /> Gunakan
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
