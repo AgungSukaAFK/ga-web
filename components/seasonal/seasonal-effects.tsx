@@ -11,21 +11,68 @@
 // - Salju: canvas resolusi 1x (kepingan kecil, retina tidak perlu), dibatasi
 //   30fps, digambar per kelompok alpha (3x fill per frame, bukan per
 //   kepingan). Mati di perangkat lemah / mode hemat data / "kurangi gerakan".
+// - Interaksi: bohlam bisa diklik (ganti warna, 5x cepat = mode pesta) &
+//   salju sedikit menyingkir dari kursor. Keduanya tanpa state React / loop
+//   tambahan.
 // - Semua efek berhenti saat tab tersembunyi & saat user diam 60 detik,
 //   lanjut lagi begitu ada input (lib/seasonal-activity.ts).
 
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
-import { startTwinkle, watchActivity } from "@/lib/seasonal-activity";
+import { playOnce, startTwinkle, watchActivity } from "@/lib/seasonal-activity";
 
 // ---------------------------------------------------------------- Lampu --
 
 const LIGHT_SPACING = 44; // samakan dgn lebar ruas di .seasonal-lights (globals.css)
+const LIGHT_COLORS = 5; // jumlah warna bohlam (data-c 0..4 di globals.css)
+const PARTY_CLICKS = 5; // klik bohlam sebanyak ini dalam PARTY_WINDOW_MS...
+const PARTY_WINDOW_MS = 2500;
+const PARTY_MS = 3200; // ...-> "mode pesta" (semua lampu berkedip) selama ini
+
+// Bohlam bisa diklik (hanya perangkat mouse - di layar sentuh lampu tetap
+// tembus klik supaya tidak "mencuri" tap ke topbar; lihat globals.css):
+// klik -> ganti warna + pop. PARTY_CLICKS klik cepat -> mode pesta.
+// Satu listener delegasi di untaian, tanpa state React (tidak re-render).
+function useLightClicks(ref: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    let clicks: number[] = [];
+    let partyTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const onDown = (e: PointerEvent) => {
+      const bulb = (e.target as Element).closest("span");
+      if (!bulb || bulb.parentElement !== root) return;
+      const index = Array.prototype.indexOf.call(root.children, bulb);
+      const current = Number(bulb.getAttribute("data-c") ?? index % LIGHT_COLORS);
+      bulb.setAttribute("data-c", String((current + 1) % LIGHT_COLORS));
+      bulb.removeAttribute("data-dim");
+      playOnce(bulb, "data-pop");
+
+      const now = performance.now();
+      clicks = clicks.filter((t) => now - t < PARTY_WINDOW_MS);
+      clicks.push(now);
+      if (clicks.length >= PARTY_CLICKS && !root.hasAttribute("data-party")) {
+        clicks = [];
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        root.setAttribute("data-party", "");
+        partyTimer = setTimeout(() => root.removeAttribute("data-party"), PARTY_MS);
+      }
+    };
+
+    root.addEventListener("pointerdown", onDown);
+    return () => {
+      root.removeEventListener("pointerdown", onDown);
+      clearTimeout(partyTimer);
+    };
+  }, [ref]);
+}
 
 function StringLights() {
   const [count, setCount] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
+  useLightClicks(ref);
   useEffect(() => {
     if (!ref.current) return;
     return startTwinkle(ref.current, "span", { intervalMs: 300, fraction: 0.1 });
@@ -62,6 +109,10 @@ const FRAME_MS = 1000 / 30;
 const FLAKE_DENSITY = 1 / 28000; // kepingan per px² layar
 const MAX_FLAKES = 70;
 const ALPHA_BUCKETS = [0.35, 0.6, 0.9];
+// Salju menyingkir pelan dari kursor (sengaja halus, bukan "terlempar").
+// Hanya mouse (di layar sentuh tidak ada kursor yg melayang).
+const REPEL_RADIUS = 60;
+const REPEL_FORCE = 120; // px/detik di pusat kursor, melemah ke tepi radius
 
 type Flake = {
   x: number;
@@ -104,6 +155,8 @@ function Snowfall({ dark }: { dark: boolean }) {
     let running = false;
     let last = 0;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    let pointerX = -1e4;
+    let pointerY = -1e4;
 
     const makeFlake = (y?: number): Flake => ({
       x: Math.random() * width,
@@ -144,7 +197,17 @@ function Snowfall({ dark }: { dark: boolean }) {
           f.y += f.speed * dt;
           f.phase += dt;
           if (f.y - f.r > height) Object.assign(f, makeFlake(-f.r * 2));
-          const x = f.x + Math.sin(f.phase) * f.drift;
+          let x = f.x + Math.sin(f.phase) * f.drift;
+          const dx = x - pointerX;
+          const dy = f.y - pointerY;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < REPEL_RADIUS * REPEL_RADIUS && d2 > 0.01) {
+            const d = Math.sqrt(d2);
+            const push = (1 - d / REPEL_RADIUS) * REPEL_FORCE * dt;
+            f.x += (dx / d) * push;
+            f.y += (dy / d) * push;
+            x += (dx / d) * push;
+          }
           ctx.moveTo(x + f.r, f.y);
           ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
         }
@@ -169,15 +232,30 @@ function Snowfall({ dark }: { dark: boolean }) {
       resizeTimer = setTimeout(resize, 150);
     };
 
+    // Cuma menyimpan posisi (tanpa kerja lain); dipakai di frame berikutnya.
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+    };
+    const onPointerOut = (e: PointerEvent) => {
+      if (e.relatedTarget) return; // masih di dalam halaman
+      pointerX = pointerY = -1e4;
+    };
+
     resize();
     const unwatch = watchActivity({ onActive: start, onIdle: stop });
     window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("pointerout", onPointerOut, { passive: true });
 
     return () => {
       unwatch();
       stop();
       clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerout", onPointerOut);
     };
   }, [dark]);
 

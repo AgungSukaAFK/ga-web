@@ -76,6 +76,26 @@ export function watchActivity(listener: Listener) {
 }
 
 /**
+ * Putar animasi CSS sekali-jalan (one-shot) pada `el` dgn memasang atribut
+ * `attr` (gaya @keyframes-nya di globals.css), lalu melepasnya saat selesai.
+ * Klik beruntun me-restart animasi. Tidak ada animasi infinite.
+ */
+export function playOnce(el: Element, attr = "data-play") {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  el.removeAttribute(attr);
+  void el.getBoundingClientRect(); // paksa reflow supaya animasi mulai ulang
+  el.setAttribute(attr, "");
+  const done = (e: Event) => {
+    if (e.target !== el) return; // abaikan animasi anak yg ikut bubbling
+    el.removeAttribute(attr);
+    el.removeEventListener("animationend", done);
+    el.removeEventListener("animationcancel", done);
+  };
+  el.addEventListener("animationend", done);
+  el.addEventListener("animationcancel", done);
+}
+
+/**
  * Kelap-kelip murah: tiap `intervalMs`, sebagian kecil elemen `selector` di
  * dalam `root` diredupkan/dinyalakan lewat atribut `data-dim` (gaya di
  * globals.css). Tanpa animasi CSS infinite, jadi browser tidak menghitung

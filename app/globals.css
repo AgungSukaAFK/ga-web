@@ -906,3 +906,171 @@
 .seasonal-lights > span:nth-child(5n + 3) { color: #22c55e; }
 .seasonal-lights > span:nth-child(5n + 4) { color: #3b82f6; }
 .seasonal-lights > span:nth-child(5n) { color: #f97316; }
+
+/* ------------------------------------------------------------------ */
+/* Interaksi musiman. Semua animasi ONE-SHOT, dipicu atribut yg        */
+/* dipasang/dilepas playOnce (lib/seasonal-activity.ts) - tidak ada    */
+/* yg infinite. Hanya transform/opacity (murah, di-compositor).        */
+/* ------------------------------------------------------------------ */
+
+/* Warna bohlam pilihan user (klik bohlam, data-c 0..4). Ditaruh setelah
+   aturan nth-child supaya menang (spesifisitas sama). */
+.seasonal-lights > span[data-c="0"] { color: #ef4444; }
+.seasonal-lights > span[data-c="1"] { color: #facc15; }
+.seasonal-lights > span[data-c="2"] { color: #22c55e; }
+.seasonal-lights > span[data-c="3"] { color: #3b82f6; }
+.seasonal-lights > span[data-c="4"] { color: #f97316; }
+
+/* Bohlam bisa diklik HANYA di perangkat mouse. Di layar sentuh untaian
+   tetap tembus klik supaya tap ke topbar tidak "dicuri". Area klik sedikit
+   diperbesar lewat ::after. */
+@media (hover: hover) and (pointer: fine) {
+  .seasonal-lights > span {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .seasonal-lights > span::after {
+    content: "";
+    position: absolute;
+    inset: -5px -6px -4px;
+  }
+}
+.seasonal-lights > span[data-pop] {
+  animation: seasonal-bulb-pop 0.35s ease-out;
+}
+@keyframes seasonal-bulb-pop {
+  40% { transform: scale(1.6); }
+}
+/* Mode pesta: semua bohlam berkedip bergantian (ganjil/genap), ~3 detik */
+.seasonal-lights[data-party] > span {
+  animation: seasonal-party 0.32s steps(1) 10;
+}
+.seasonal-lights[data-party] > span:nth-child(even) {
+  animation-delay: 0.16s;
+}
+@keyframes seasonal-party {
+  0% { opacity: 1; box-shadow: 0 0 10px 3px currentColor; }
+  50% { opacity: 0.2; box-shadow: none; }
+}
+
+/* Pohon Natal interaktif (SeasonalTree interactive) */
+.seasonal-tree-interactive [data-leaf],
+.seasonal-tree-interactive [data-star],
+.seasonal-tree-interactive .seasonal-orn {
+  cursor: pointer;
+}
+.seasonal-orn {
+  transform-box: fill-box;
+  transform-origin: 50% -20%; /* poros di atas ornamen = tergantung di dahan */
+}
+.seasonal-orn[data-swing] {
+  animation: seasonal-swing 0.9s ease-out;
+}
+@keyframes seasonal-swing {
+  20% { transform: rotate(32deg); }
+  45% { transform: rotate(-20deg); }
+  65% { transform: rotate(10deg); }
+  85% { transform: rotate(-4deg); }
+}
+.seasonal-orn[data-new] {
+  transform-origin: 50% 50%;
+  animation: seasonal-pop-in 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes seasonal-pop-in {
+  0% { transform: scale(0); }
+  60% { transform: scale(1.8); }
+}
+.seasonal-star {
+  transform-box: fill-box;
+  transform-origin: 50% 55%;
+}
+.seasonal-star[data-spin] {
+  animation: seasonal-spin 0.8s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+@keyframes seasonal-spin {
+  0% { transform: rotate(0) scale(1); }
+  50% { transform: rotate(200deg) scale(1.35); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.seasonal-tree-body {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.seasonal-tree-body[data-shake] {
+  animation: seasonal-shake 0.55s ease-out;
+}
+@keyframes seasonal-shake {
+  20% { transform: rotate(-4deg); }
+  45% { transform: rotate(3deg); }
+  70% { transform: rotate(-1.5deg); }
+}
+
+/* Kado harian (SeasonalGift) */
+.seasonal-gift-box {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.seasonal-gift-box[data-wiggle] {
+  animation: seasonal-wiggle 0.7s ease-in-out;
+}
+@keyframes seasonal-wiggle {
+  15% { transform: rotate(-8deg) scale(1.04); }
+  35% { transform: rotate(7deg) scale(1.04); }
+  55% { transform: rotate(-4deg); }
+  75% { transform: rotate(2deg); }
+}
+.seasonal-gift-lid {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.seasonal-gift-box[data-open] .seasonal-gift-lid {
+  transform: translate(-3px, -9px) rotate(-24deg);
+}
+.seasonal-gift-glow {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scale(0.3);
+  transition: opacity 0.3s, transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.seasonal-gift-box[data-open] .seasonal-gift-glow {
+  opacity: 1;
+  transform: none;
+}
+
+/* Topi santa di logo (SeasonalHat interactive): terlempar lalu jatuh
+   kembali ke tempatnya. */
+.seasonal-hat-body {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.seasonal-hat-body[data-fall] {
+  animation: seasonal-hat-fall 1.6s ease-in-out;
+}
+@keyframes seasonal-hat-fall {
+  0% { transform: none; }
+  18% { transform: translate(6px, -14px) rotate(40deg); opacity: 1; animation-timing-function: ease-in; }
+  45% { transform: translate(20px, 60px) rotate(220deg); opacity: 0; }
+  55% { transform: translate(0, -40px); opacity: 0; animation-timing-function: ease-in; }
+  80% { transform: translate(0, 2px) scaleY(0.85); opacity: 1; }
+  90% { transform: translate(0, -2px); }
+  100% { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-lights > span[data-pop],
+  .seasonal-lights[data-party] > span,
+  .seasonal-orn[data-swing],
+  .seasonal-orn[data-new],
+  .seasonal-star[data-spin],
+  .seasonal-tree-body[data-shake],
+  .seasonal-gift-box[data-wiggle],
+  .seasonal-hat-body[data-fall] {
+    animation: none;
+  }
+  .seasonal-gift-lid,
+  .seasonal-gift-glow {
+    transition: none;
+  }
+}

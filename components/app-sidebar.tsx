@@ -226,6 +226,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         <div className="relative">
           {/* Topi santa di huruf "L" logo (posisi % mengikuti gambar) */}
           <SeasonalHat
+            interactive
             className="size-auto rotate-[-14deg]"
             style={{ left: "16%", top: "4%", width: "14%", right: "auto" }}
           />

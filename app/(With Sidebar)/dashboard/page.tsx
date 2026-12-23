@@ -68,7 +68,10 @@ import { toast } from "@/lib/toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, formatDateFriendly, formatRelativeTime } from "@/lib/utils";
 import { UpdateWebDashboardBanner } from "@/components/update-web/UpdateWebDashboardBanner";
-import { SeasonalDashboardSection } from "@/components/seasonal/seasonal-dashboard-section";
+import {
+  SeasonalDashboardSection,
+  SeasonalSectionRestore,
+} from "@/components/seasonal/seasonal-dashboard-section";
 import {
   Table,
   TableBody,
@@ -423,6 +426,8 @@ export default function Dashboard() {
                   year: "numeric",
                 })}
               </p>
+              {/* Muncul hanya bila ucapan musiman sempat ditutup */}
+              <SeasonalSectionRestore className="mt-1" />
             </div>
           </div>
         </Content>
