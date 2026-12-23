@@ -72,7 +72,9 @@ import {
   FileText,
   Edit as EditIcon,
   ExternalLink,
+  Undo2,
 } from "lucide-react";
+import { hasReturnLedger } from "@/lib/poReturn";
 import { createClient } from "@/lib/supabase/client";
 import { User } from "@supabase/supabase-js";
 import { logActivity } from "@/services/logService";
@@ -128,6 +130,11 @@ import {
   VendorQuickEditDialog,
   toStoredVendorDetails,
 } from "@/components/vendor-quick-edit-dialog";
+import {
+  VendorReturnBadge,
+  VendorReturnHint,
+  useVendorReturnStats,
+} from "@/components/po-return/VendorReturnIndicator";
 import {
   APPROVAL_TYPE_RECEIVER,
   DOC_STATUS_CANCELLED,
@@ -234,6 +241,8 @@ function VendorSearchCombobox({
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [results, setResults] = useState<Vendor[]>([]);
+  // Riwayat retur 12 bulan per vendor di hasil pencarian (badge "N retur").
+  const returnStats = useVendorReturnStats(results.map((v) => v.id));
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -295,8 +304,9 @@ function VendorSearchCombobox({
                       <span className="font-semibold [overflow-wrap:anywhere]">
                         {vendor.nama_vendor}
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         {vendor.kode_vendor}
+                        <VendorReturnBadge stat={returnStats.get(vendor.id)} />
                       </span>
                     </div>
                   </CommandItem>
@@ -318,6 +328,10 @@ function VendorSearchCombobox({
           </button>
         </p>
       )}
+      <VendorReturnHint
+        vendorId={poForm.vendor_details?.vendor_id}
+        vendorName={poForm.vendor_details?.nama_vendor}
+      />
     </div>
   );
 }
@@ -944,6 +958,12 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
     delete payload.dp_paid;
     delete payload.bp_paid;
     delete payload.full_received_at;
+    // Data retur diturunkan DB (0034_po_returns) - tidak pernah dari form.
+    // Item PO yang punya riwayat retur terkunci: jangan kirim ulang supaya
+    // tidak ditolak trigger guard_po_return karena beda format JSON.
+    delete (payload as any).return_ledger;
+    delete (payload as any).return_summary;
+    if (hasReturnLedger(poForm)) delete payload.items;
     if (!isAdmin) {
       delete payload.approvals;
       delete payload.status;
@@ -1240,6 +1260,9 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
   // Validasi simpan cuma mewajibkan vendor (lihat handleSubmit), jadi hanya
   // vendor yang `todo`; sisanya `suggested` - kelihatan tapi tidak memblok.
   const mrRef = poForm.material_requests;
+  // PO dengan riwayat retur: item dikunci (DB juga menolak lewat trigger
+  // guard_po_return) - perubahan barang lewat kartu Retur di detail PO.
+  const itemsLockedByReturn = hasReturnLedger(poForm);
   const hasVendor = !!poForm.vendor_details?.vendor_id;
   const vendorTypeMissing = hasVendor && !poForm.vendor_details?.tipe_vendor;
   const purchasingTypes = Array.from(
@@ -1663,15 +1686,35 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
           id="po-section-items"
           title="Detail Item Pesanan (PO)"
           cardAction={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAddItemDialogOpen(true)}
-            >
-              <Plus className="mr-2 h-4 w-4" /> Tambah Item
-            </Button>
+            !itemsLockedByReturn && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAddItemDialogOpen(true)}
+              >
+                <Plus className="mr-2 h-4 w-4" /> Tambah Item
+              </Button>
+            )
           }
         >
+          {itemsLockedByReturn && (
+            <div className="mb-3 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+              <Undo2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Item terkunci karena PO ini punya riwayat retur barang - qty
+                diterima, diretur & ditutup sudah tercatat per baris. Perubahan
+                barang (ganti barang, tutup qty, terima apa adanya) dilakukan
+                lewat kartu{" "}
+                <Link
+                  href={`/purchase-order/${poForm.id}#retur`}
+                  className="font-medium underline underline-offset-2"
+                >
+                  Retur Barang di detail PO
+                </Link>
+                . Vendor, pajak, lampiran & catatan tetap bisa diubah.
+              </span>
+            </div>
+          )}
           <div className="overflow-x-auto border rounded-md">
             <Table className="min-w-[700px]">
               <TableHeader>
@@ -1729,6 +1772,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                         }
                         className="w-20"
                         min="1"
+                        disabled={itemsLockedByReturn}
                       />
                     </TableCell>
                     <TableCell>
@@ -1739,6 +1783,7 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                         }
                         placeholder="Rp 0"
                         className="w-32"
+                        disabled={itemsLockedByReturn}
                       />
                     </TableCell>
                     <TableCell>{formatCurrency(item.total_price)}</TableCell>
@@ -1752,32 +1797,36 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                         >
                           <Eye className="h-4 w-4 text-muted-foreground" />
                         </Button>
-                        {isAdmin && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Edit UoM/Qty/Harga Item"
-                            onClick={() => handleOpenEditItemDialog(index)}
-                          >
-                            <EditIcon className="h-4 w-4" />
-                          </Button>
+                        {!itemsLockedByReturn && (
+                          <>
+                            {isAdmin && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Edit UoM/Qty/Harga Item"
+                                onClick={() => handleOpenEditItemDialog(index)}
+                              >
+                                <EditIcon className="h-4 w-4" />
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Konversi Barang"
+                              onClick={() => handleOpenReplaceDialog(index)}
+                            >
+                              <ArrowLeftRight className="h-4 w-4 text-primary" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Hapus Item"
+                              onClick={() => removeItem(index)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Konversi Barang"
-                          onClick={() => handleOpenReplaceDialog(index)}
-                        >
-                          <ArrowLeftRight className="h-4 w-4 text-primary" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Hapus Item"
-                          onClick={() => removeItem(index)}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>

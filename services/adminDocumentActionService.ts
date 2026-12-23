@@ -58,6 +58,8 @@ import {
   POItem,
   PoClosedRemainder,
   PoClosedRemainderItem,
+  PoReturnLedgerLine,
+  PoReturnSummary,
   ReceiveRecord,
   StoredVendorDetails,
 } from "@/type";
@@ -81,6 +83,7 @@ import {
 } from "@/lib/approvalOverride";
 import { formatCurrency } from "@/lib/utils";
 import { lineTotal, sumMoney } from "@/lib/money";
+import { RETURN_EPS, hasReturnLedger, poLineLedger, roundQty } from "@/lib/poReturn";
 import {
   NotificationEventType,
   getGAAndFinanceUserIds,
@@ -92,11 +95,15 @@ import {
   recalculateMrLevel,
   recalculateMrStatus,
 } from "./mrService";
+import { PO_ELIGIBLE_MR_STATUSES, PoForBreakdown } from "./purchaseOrderService";
 import {
-  PO_ELIGIBLE_MR_STATUSES,
-  PoForBreakdown,
-  buildPoQtyBreakdown,
-} from "./purchaseOrderService";
+  CLOSED_ITEM_STATUSES,
+  RECEIVED_ITEM_STATUSES,
+  coveredQtyByIndex,
+  mrStatusAfterRelease,
+  releaseMrItems,
+  stockQty,
+} from "@/lib/mrRelease";
 import { logActivity } from "./logService";
 import {
   AdminApprovalPlan,
@@ -270,12 +277,14 @@ interface PoRow {
   refund_note: string | null;
   closed_remainder: PoClosedRemainder | null;
   vendor_details: StoredVendorDetails | null;
+  return_ledger: PoReturnLedgerLine[] | null;
+  return_summary: PoReturnSummary | null;
 }
 
 const MR_COLUMNS =
   "id, kode_mr, status, orders, approvals, userid, company_code, cost_center_id, cost_estimation, cancelled_from_status, cancel_reason";
 const PO_COLUMNS =
-  "id, kode_po, mr_id, status, items, approvals, dp_paid, bp_paid, receive_record, goods_receipt, user_id, company_code, total_price, cancel_reason, refund_note, closed_remainder, vendor_details";
+  "id, kode_po, mr_id, status, items, approvals, dp_paid, bp_paid, receive_record, goods_receipt, user_id, company_code, total_price, cancel_reason, refund_note, closed_remainder, vendor_details, return_ledger, return_summary";
 
 const fetchMr = async (mrId: number): Promise<MrRow> => {
   const { data, error } = await supabase
@@ -311,21 +320,6 @@ const fetchPosOfMr = async (mrId: number): Promise<PoRow[]> => {
 // ATURAN BERSAMA
 // ==========================================
 
-// Item MR yang barangnya sudah fisik diterima (GA/requester) - tidak bisa
-// dibatalkan / dilepas dari PO-nya.
-const RECEIVED_ITEM_STATUSES = new Set<string>([
-  MR_ITEM_STATUSES.DITERIMA_GA,
-  MR_ITEM_STATUSES.ON_DELIVERY,
-  MR_ITEM_STATUSES.PENDING_BAST,
-  MR_ITEM_STATUSES.COMPLETED,
-]);
-
-// Item yang sudah tidak dihitung lagi (tidak disentuh aksi apa pun).
-const CLOSED_ITEM_STATUSES = new Set<string>([
-  MR_ITEM_STATUSES.CANCELLED,
-  MR_ITEM_STATUSES.REPLACED,
-]);
-
 const isActivePo = (po: Pick<PoRow, "status">) =>
   !INACTIVE_DOC_STATUSES.includes(po.status);
 
@@ -345,29 +339,19 @@ const toBreakdownPo = (po: PoRow): PoForBreakdown => ({
   status: po.status,
   items: po.items,
   closed_remainder: po.closed_remainder,
+  return_ledger: po.return_ledger,
 });
+
+// Retur barang (0034_po_returns.sql) - aksi admin yang menyentuh qty /
+// penerimaan / pembayaran PO diblok selama ada retur (planning-retur-po §10).
+const activeReturnCount = (po: PoRow) => Number(po.return_summary?.active_count) || 0;
+const hasReturnHistory = (po: PoRow) =>
+  hasReturnLedger(po) || (Number(po.return_summary?.total_count) || 0) > 0;
+const activeReturnBlocker = (po: PoRow) =>
+  `PO ${po.kode_po} punya ${activeReturnCount(po)} retur barang yang belum selesai - selesaikan dulu di kartu "Retur Barang" PO.`;
 
 const approvedUserIds = (approvals: Approval[] | null | undefined) =>
   (approvals ?? []).filter((a) => a.status === "approved").map((a) => a.userid);
-
-const stockQty = (order: Order) =>
-  (order.stock_fulfillments || []).reduce((sum, f) => sum + (Number(f.qty) || 0), 0);
-
-// Qty tiap baris order MR yang ter-cover PO (`pos`) + Stok GA. Baris
-// duplikat (part_number sama 2x) berbagi bucket breakdown yang sama - sama
-// seperti cara halaman MR menghitungnya.
-const coveredQtyByIndex = (orders: Order[], pos: PoForBreakdown[]) => {
-  const breakdown = buildPoQtyBreakdown(pos, orders);
-  return orders.map((order) => {
-    const fromPo = order.part_number
-      ? (breakdown[order.part_number] || []).reduce(
-          (sum, e) => sum + (Number(e.qty) || 0),
-          0,
-        )
-      : 0;
-    return fromPo + stockQty(order);
-  });
-};
 
 const toPoSummary = (po: PoRow): AdminActionPoSummary => ({
   id: po.id,
@@ -380,66 +364,6 @@ const toPoSummary = (po: PoRow): AdminActionPoSummary => ({
 
 const describePo = (po: PoRow) =>
   `${po.kode_po} (${po.status}${isPoPaidOrPartlyPaid(po) ? ", sudah dibayar" : ""})`;
-
-/**
- * Lepas item MR dari PO yang dibatalkan: link manual ke PO itu dihapus
- * (po_refs tetap sebagai riwayat - badge-nya ikut berwarna "Cancelled"),
- * lalu item yang qty-nya tidak lagi penuh ter-cover PO aktif lain + Stok GA
- * balik ke "Menunggu PO" (Open 2) supaya bisa di-PO ulang.
- */
-const releaseMrItems = (
-  orders: Order[],
-  cancelledCodes: Set<string>,
-  activePosBefore: PoForBreakdown[],
-  activePosAfter: PoForBreakdown[],
-) => {
-  const coveredBefore = coveredQtyByIndex(orders, activePosBefore);
-  const stripped = orders.map((order) =>
-    Array.isArray(order.manual_po_links) &&
-    order.manual_po_links.some((l) => cancelledCodes.has(l.kode_po))
-      ? {
-          ...order,
-          manual_po_links: order.manual_po_links.filter(
-            (l) => !cancelledCodes.has(l.kode_po),
-          ),
-        }
-      : order,
-  );
-  const coveredAfter = coveredQtyByIndex(stripped, activePosAfter);
-  const releasedNames: string[] = [];
-
-  const next = stripped.map((order, i) => {
-    if (coveredAfter[i] === coveredBefore[i]) return order;
-    if (CLOSED_ITEM_STATUSES.has(order.status || "")) return order;
-    if (RECEIVED_ITEM_STATUSES.has(order.status || "")) return order;
-    if (coveredAfter[i] >= Number(order.qty)) return order;
-    releasedNames.push(order.name);
-    const { payment_issue_note: _drop, ...rest } = order;
-    return {
-      ...rest,
-      status: coveredAfter[i] > 0 ? MR_ITEM_STATUSES.PROCESSING : MR_ITEM_STATUSES.PENDING,
-      level: "Open 2" as const,
-    };
-  });
-
-  return { orders: next, releasedNames };
-};
-
-// Status MR setelah PO-nya dibatalkan. Tidak ada PO aktif lagi = balik ke
-// "Waiting PO"; masih ada tapi belum semua item ter-cover = "On Process"
-// (keduanya masih bisa dibuatkan PO, lihat PO_ELIGIBLE_MR_STATUSES).
-// Selebihnya dirapikan recalculateMrStatus setelah simpan.
-const mrStatusAfterRelease = (
-  status: string,
-  hasActivePo: boolean,
-  releasedCount: number,
-) => {
-  if ((MR_PRE_PO_STATUSES as readonly string[]).includes(status)) return status;
-  if (status === DOC_STATUS_CANCELLED) return status;
-  if (!hasActivePo) return "Waiting PO";
-  if (releasedCount > 0 && status !== "Waiting PO") return "On Process";
-  return status;
-};
 
 // Qty tiap baris order MR yang SUDAH diterima: receive_record semua PO
 // aktif + Stok GA, termasuk PO yang masih pakai part_number lama (Konversi
@@ -494,14 +418,22 @@ const isPoFullyReceived = (po: PoRow) =>
 const planPoClose = (po: PoRow, mrMode: CloseRemainderMrMode, actorName: string) => {
   const record = po.receive_record!;
   const priceByPn = new Map((po.items || []).map((i) => [i.part_number, Number(i.price) || 0]));
+  // Qty retur yang sudah ditutup (vendor tidak akan kirim) per baris record -
+  // bukan sisa yang ditutup di sini. 0 untuk PO tanpa retur.
+  const returnClosedByRecord = new Map<number, number>();
+  for (const line of poLineLedger(po)) {
+    if (line.recordIndex !== -1) returnClosedByRecord.set(line.recordIndex, line.Rc);
+  }
+  const rcOf = (index: number) => returnClosedByRecord.get(index) || 0;
   const items: PoClosedRemainderItem[] = record.items
-    .filter((i) => (i.received_qty || 0) < i.ordered_qty)
-    .map((i) => ({
+    .map((i, index) => ({ i, rc: rcOf(index) }))
+    .filter(({ i, rc }) => (i.received_qty || 0) + rc < i.ordered_qty)
+    .map(({ i, rc }) => ({
       part_number: i.part_number,
       name: i.part_name,
       ordered_qty: i.ordered_qty,
       received_qty: i.received_qty || 0,
-      closed_qty: i.ordered_qty - (i.received_qty || 0),
+      closed_qty: roundQty(i.ordered_qty - rc - (i.received_qty || 0)),
       price: priceByPn.get(i.part_number) ?? 0,
     }));
   const closedValue = sumMoney(items.map((i) => lineTotal(i.closed_qty, i.price)));
@@ -512,7 +444,12 @@ const planPoClose = (po: PoRow, mrMode: CloseRemainderMrMode, actorName: string)
     closed_remainder: { items, closed_value: closedValue, mr_mode: mrMode, closed_by_name: actorName },
     receive_record: {
       ...record,
-      items: record.items.map((i) => ({ ...i, ordered_qty: i.received_qty || 0 })),
+      // ordered = diterima + retur ditutup, supaya target (ordered - Rc) =
+      // diterima -> tetap full match di _po_return_refresh.
+      items: record.items.map((i, index) => ({
+        ...i,
+        ordered_qty: rcOf(index) ? roundQty((i.received_qty || 0) + rcOf(index)) : i.received_qty || 0,
+      })),
       is_full_match: true,
     },
     ...(status === PO_STATUS_FULL_RECEIVED ? { full_received_at: new Date().toISOString() } : {}),
@@ -615,6 +552,9 @@ export const previewCancelMr = async (mrId: number): Promise<AdminActionPreview>
   }
 
   const activePos = pos.filter(isActivePo);
+  activePos
+    .filter((po) => activeReturnCount(po) > 0)
+    .forEach((po) => preview.blockers.push(activeReturnBlocker(po)));
   const receivedPos = activePos.filter(isPoReceived);
   if (receivedPos.length) {
     preview.blockers.push(
@@ -675,6 +615,7 @@ export const previewCancelPo = async (poId: number): Promise<AdminActionPreview>
       "Barang PO ini sudah dicatat diterima - PO tidak bisa dibatalkan.",
     );
   }
+  if (activeReturnCount(po) > 0) preview.blockers.push(activeReturnBlocker(po));
 
   preview.cancelledPos = [toPoSummary(po)];
   preview.effects.push(`Status PO ${po.status} -> ${DOC_STATUS_CANCELLED}.`);
@@ -780,6 +721,12 @@ export const previewReopenPo = async (poId: number): Promise<AdminActionPreview>
   const preview = emptyPreview("reopen_po", po.kode_po);
   if (po.status !== DOC_STATUS_CANCELLED) {
     preview.blockers.push("Hanya PO yang berstatus Cancelled yang bisa dibuka kembali.");
+    return preview;
+  }
+  if (hasReturnHistory(po)) {
+    preview.blockers.push(
+      "PO ini dibatalkan lewat retur barang (seluruh qty ditutup) - tidak bisa dibuka kembali. Buat PO baru dari sisa MR-nya.",
+    );
     return preview;
   }
 
@@ -905,6 +852,10 @@ export const previewClosePoRemainder = async (
     preview.blockers.push("Barang PO ini sudah diterima penuh - tidak ada sisa untuk ditutup.");
     return preview;
   }
+  if (activeReturnCount(po) > 0 || poLineLedger(po).some((l) => l.Ro > RETURN_EPS)) {
+    preview.blockers.push(activeReturnBlocker(po));
+    return preview;
+  }
 
   const close = planPoClose(po, mrMode, actorName);
   if (!close.items.length) {
@@ -1020,6 +971,11 @@ export const previewCloseMrRemainder = async (
   }
 
   const active = pos.filter(isActivePo);
+  const returning = active.filter((po) => activeReturnCount(po) > 0);
+  if (returning.length) {
+    returning.forEach((po) => preview.blockers.push(activeReturnBlocker(po)));
+    return preview;
+  }
   const toCancel: PoRow[] = [];
   const toClose: ReturnType<typeof planPoClose>[] = [];
   for (const po of active) {
@@ -1313,6 +1269,12 @@ export const previewUnpayPo = async (poId: number): Promise<AdminActionPreview> 
     preview.blockers.push("PO ini belum tercatat dibayar.");
     return preview;
   }
+  if (hasReturnHistory(po)) {
+    preview.blockers.push(
+      "PO ini punya riwayat retur barang (nilai retur, refund & kerugian dihitung dari pembayarannya) - status bayar tidak bisa dibatalkan.",
+    );
+    return preview;
+  }
   if (isPoReceived(po) || po.closed_remainder) {
     preview.blockers.push(
       'Barang PO ini sudah dicatat diterima - pakai "Batalkan Penerimaan" dulu (status bayar ikut dibatalkan kalau step bayarnya setelah Receiver).',
@@ -1385,6 +1347,12 @@ export const previewUnreceivePo = async (poId: number): Promise<AdminActionPrevi
   if (po.goods_receipt) {
     preview.blockers.push(
       "Barang PO ini sudah dikonfirmasi diterima requester (scan QR) - penerimaannya tidak bisa dibatalkan.",
+    );
+    return preview;
+  }
+  if (hasReturnHistory(po)) {
+    preview.blockers.push(
+      'PO ini punya riwayat retur barang - penerimaannya tidak bisa dibatalkan. Untuk barang yang salah dicatat diterima pakai "Retur Susulan", untuk retur yang salah input pakai "Batalkan Retur".',
     );
     return preview;
   }

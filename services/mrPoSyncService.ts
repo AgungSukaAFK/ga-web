@@ -34,6 +34,7 @@ import {
   recalculateMrStatus,
 } from "./mrService";
 import { PoForBreakdown, buildPoQtyBreakdown } from "./purchaseOrderService";
+import { hasReturnLedger } from "@/lib/poReturn";
 import { logActivity } from "./logService";
 
 const supabase = createClient();
@@ -122,6 +123,8 @@ const allocateCoverage = (orders: Order[], pos: MrPoRow[]) => {
 const withCoverage = (order: Order, covered: number): Order => {
   if (CLOSED_ITEM_STATUSES.has(order.status || "")) return order;
   if (RECEIVED_ITEM_STATUSES.has(order.status || "")) return order;
+  // Sedang diretur - statusnya diatur fitur Retur Barang (lib/poReturn.ts).
+  if (order.status === MR_ITEM_STATUSES.RETUR_VENDOR) return order;
   const qty = Number(order.qty) || 0;
   const level = order.level || "";
   if (covered > 0 && covered + EPS >= qty) {
@@ -185,7 +188,7 @@ export const planMrSyncForPoEdit = async (
 ): Promise<MrSyncPlan | null> => {
   const { data: poData, error: poError } = await supabase
     .from("purchase_orders")
-    .select("id, kode_po, status, items, mr_id, receive_record, closed_remainder")
+    .select("id, kode_po, status, items, mr_id, receive_record, closed_remainder, return_ledger")
     .eq("id", poId)
     .single();
   if (poError || !poData) throw new Error("Gagal mengambil data PO terbaru.");
@@ -206,6 +209,11 @@ export const planMrSyncForPoEdit = async (
   if (itemsChanged && po.closed_remainder) {
     blockers.push(
       "Sisa PO ini sudah ditutup admin - barang & qty-nya tidak bisa diubah lagi.",
+    );
+  }
+  if (itemsChanged && hasReturnLedger(po)) {
+    blockers.push(
+      "PO ini punya riwayat retur barang - barang & qty-nya terkunci. Perubahan barang dilakukan lewat kartu Retur Barang (terima apa adanya / tutup qty).",
     );
   }
   if (itemsChanged) {
@@ -244,7 +252,7 @@ export const planMrSyncForPoEdit = async (
       .single(),
     supabase
       .from("purchase_orders")
-      .select("id, kode_po, status, items, closed_remainder")
+      .select("id, kode_po, status, items, closed_remainder, return_ledger")
       .eq("mr_id", po.mr_id),
   ]);
   if (mrResult.error || !mrResult.data) throw new Error("Gagal mengambil data MR terkait.");
@@ -473,12 +481,35 @@ export const planMrEditAgainstPos = async (
     effects,
   };
 
-  const { data, error } = await supabase
-    .from("purchase_orders")
-    .select("id, kode_po, status, items, closed_remainder")
-    .eq("mr_id", mrId);
+  const [{ data, error }, { data: activeCases }] = await Promise.all([
+    supabase
+      .from("purchase_orders")
+      .select("id, kode_po, status, items, closed_remainder, return_ledger")
+      .eq("mr_id", mrId),
+    supabase
+      .from("po_returns")
+      .select("kode_retur, mr_order_index, status")
+      .eq("mr_id", mrId)
+      .not("status", "in", '("Selesai","Dibatalkan")'),
+  ]);
   if (error) throw new Error("Gagal mengambil data PO milik MR ini.");
   const pos = ((data as MrPoRow[]) || []).filter((p) => isActivePo(p.status));
+
+  // --- Baris yang sedang diretur ke vendor dikunci (juga dijaga trigger DB) ---
+  for (const c of activeCases || []) {
+    const i = c.mr_order_index;
+    if (i == null || !baseline[i]) continue;
+    const next = nextOrders[i];
+    if (
+      !next ||
+      next.part_number !== baseline[i].part_number ||
+      String(next.qty) !== String(baseline[i].qty)
+    ) {
+      blockers.push(
+        `${baseline[i].name} (baris ${i + 1}) sedang dalam retur ${c.kode_retur} - barang & qty-nya tidak bisa diubah sampai retur selesai.`,
+      );
+    }
+  }
 
   // --- Item yang sudah berjalan tidak boleh dihapus / diganti barangnya ---
   const baseAlloc = allocateCoverage(baseline, pos);

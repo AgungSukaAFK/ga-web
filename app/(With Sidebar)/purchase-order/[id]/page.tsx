@@ -90,7 +90,16 @@ import {
   fetchPoQtyBreakdownForMr,
   fetchPosForMr,
   PoQtyBreakdownEntry,
+  ChecklistRejection,
 } from "@/services/purchaseOrderService";
+import {
+  ChecklistFloor,
+  fetchChecklistFloors,
+  notifyChecklistReturns,
+} from "@/services/poReturnService";
+import { PoReturnSection } from "@/components/po-return/PoReturnSection";
+import { PoReturnBadges } from "@/components/po-return/ReturnBadges";
+import { RETURN_EPS, poLineLedger } from "@/lib/poReturn";
 import { getReceiverTurnIndex } from "@/services/adminApprovalOverrideService";
 import { getAdminStamp } from "@/lib/approvalOverride";
 import { ReceiveGoodsDialog } from "./ReceiveGoodsDialog";
@@ -182,6 +191,7 @@ import {
 } from "@/type/enum";
 import { CancelledDocumentNotice } from "@/components/admin-document-actions/CancelledDocumentNotice";
 import { ClosedRemainderNotice } from "@/components/admin-document-actions/ClosedRemainderNotice";
+import { Undo2 } from "lucide-react";
 import { ItemLevelBadge } from "@/components/item-level-badge";
 import { AssetGoodsBadge } from "@/components/asset-goods-badge";
 import { COMPANY_DETAILS, waitForLogoReady } from "@/lib/companyDetails";
@@ -342,6 +352,11 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
   // approval "Receiver" maupun tombol "Terima Barang" manual.
   const [isReceiveDialogOpen, setIsReceiveDialogOpen] = useState(false);
   const [isPrintingReceive, setIsPrintingReceive] = useState(false);
+  // Retur Barang (lib/poReturn.ts) - batas bawah checklist (konfirmasi
+  // requester), dialog retur susulan, dan pemicu muat ulang kartu retur.
+  const [checklistFloors, setChecklistFloors] = useState<Record<number, ChecklistFloor>>({});
+  const [isLateReturnOpen, setIsLateReturnOpen] = useState(false);
+  const [returnRefreshKey, setReturnRefreshKey] = useState(0);
 
   // State dialog "Kirim ke Requester" (GA kirim barang yg sudah "Diterima
   // GA" ke requester) - multi-select barang + qty per barang, form
@@ -503,6 +518,14 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
   useEffect(() => {
     refreshPoBreakdownAndPos();
   }, [po?.mr_id]);
+
+  useEffect(() => {
+    if (!isReceiveDialogOpen || !po?.id) return;
+    setChecklistFloors({});
+    fetchChecklistFloors(po.id, po.mr_id ?? null)
+      .then(setChecklistFloors)
+      .catch(() => setChecklistFloors({}));
+  }, [isReceiveDialogOpen, po?.id]);
 
   const getCostCenterName = () => {
     const cc = po?.material_requests?.cost_centers;
@@ -1036,6 +1059,18 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
       po?.status === PO_STATUS_PARTIAL_RECEIVE ||
       po?.status === PO_STATUS_FULL_RECEIVED ||
       adminReceiverTurnIndex !== -1);
+  // Retur susulan: barang yang sudah tercatat diterima ternyata salah/rusak
+  // (hak sama dengan checklist penerimaan + pemegang step Receiver).
+  const isReceiverStepUser = (po?.approvals || []).some(
+    (a) => a.type === APPROVAL_TYPE_RECEIVER && a.userid === currentUser?.id,
+  );
+  const canLateReturn =
+    (canManuallyReceiveGoods || isReceiverStepUser) &&
+    !!po?.receive_record &&
+    po?.status !== DOC_STATUS_CANCELLED &&
+    !po?.closed_remainder &&
+    !!po &&
+    poLineLedger(po).some((l) => l.A > RETURN_EPS);
   // "Sudah pernah diterima" ditentukan dari ada/tidaknya receive_record (bukan
   // cuma status Partial Receive) - supaya begitu Full Received juga kebaca
   // sebagai "sudah pernah diterima" dan tombolnya jadi label edit.
@@ -1189,7 +1224,10 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
   // approve row-nya (approval lanjut ke step berikutnya) sebelum menghitung
   // status - kalau bukan (tombol manual/template tanpa step Receiver),
   // approvals dibiarkan apa adanya.
-  const handleSubmitReceive = async (receivedQtys: number[]) => {
+  const handleSubmitReceive = async (
+    receivedQtys: number[],
+    rejections: ChecklistRejection[] = [],
+  ) => {
     if (!po || !currentUser) return;
     setActionLoading(true);
     if (!(await isPoStillOpen())) {
@@ -1233,7 +1271,19 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
         currentUser.id,
         userProfile?.nama || currentUser.email || "Unknown",
         receivedQtys,
+        rejections,
       );
+      if (rejections.length) {
+        const ledger = poLineLedger(po);
+        await notifyChecklistReturns(
+          po.id,
+          { id: currentUser.id, name: userProfile?.nama || currentUser.email || "Unknown" },
+          rejections.map((r) => {
+            const line = ledger.find((l) => l.lineIndex === r.lineIndex);
+            return { name: line?.part_name || "Barang", qty: r.qty, uom: line?.uom || "", reason: r.reason };
+          }),
+        );
+      }
 
       if (isReceiverTurn) {
         const nextApprover = updatedApprovals?.find(
@@ -1270,11 +1320,14 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
       );
 
       toast.success(
-        receiveRecord.is_full_match
-          ? "Barang diterima lengkap sesuai PO. Status menjadi Full Received."
-          : "Ada barang yang tidak sesuai qty PO. Status menjadi Partial Receive - checklist ini bisa diedit lagi nanti.",
+        rejections.length
+          ? `${rejections.length} retur barang dibuat. Purchasing / Finance / GA akan menentukan tindak lanjutnya.`
+          : receiveRecord.is_full_match
+            ? "Barang diterima lengkap sesuai PO. Status menjadi Full Received."
+            : "Ada barang yang tidak sesuai qty PO. Status menjadi Partial Receive - checklist ini bisa diedit lagi nanti.",
       );
       setIsReceiveDialogOpen(false);
+      setReturnRefreshKey((k) => k + 1);
       await fetchPoData();
     } catch (err: any) {
       toast.error("Gagal submit penerimaan barang", {
@@ -1682,6 +1735,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
   // ADVANCED_ITEM_STATUSES di material-request/[id]/page.tsx.
   const ADVANCED_ITEM_STATUSES = [
     "Dikirim Vendor",
+    "Retur Vendor",
     "Diterima GA",
     "On Delivery",
     "Pending BAST",
@@ -2341,6 +2395,17 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                         : "Terima Barang"}
                   </Button>
                 )}
+                {canLateReturn && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                    onClick={() => setIsLateReturnOpen(true)}
+                    disabled={actionLoading}
+                  >
+                    <Undo2 className="mr-2 h-4 w-4" /> Retur Susulan
+                  </Button>
+                )}
                 {isGA && deliverEligibleItems.length > 0 && (
                   <Button
                     size="sm"
@@ -2394,6 +2459,7 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                     </Button>
                   )}
                 {getStatusBadge(po.status)}
+                <PoReturnBadges summary={po.return_summary} />
               </div>
             </div>
           </div>
@@ -2410,6 +2476,22 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
           {po.closed_remainder && (
             <ClosedRemainderNotice className="col-span-12" closed={po.closed_remainder} />
           )}
+
+          <PoReturnSection
+            className="col-span-12"
+            po={po}
+            profile={userProfile}
+            userId={currentUser?.id ?? null}
+            mrRequesterId={po.material_requests?.userid ?? null}
+            mrCostCenterId={(po.material_requests as any)?.cost_center_id ?? null}
+            lateReturnOpen={isLateReturnOpen}
+            onLateReturnOpenChange={setIsLateReturnOpen}
+            refreshKey={returnRefreshKey}
+            onChanged={async () => {
+              await fetchPoData();
+              refreshPoBreakdownAndPos();
+            }}
+          />
 
           {isApprovalTurn && (
             <ApprovalTurnPrompt
@@ -2610,6 +2692,22 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                             {item.name}
                             <AssetGoodsBadge isAsset={item.is_asset} />
                           </div>
+                          {item.return_substitute_of && (
+                            <div className="mt-1 flex items-start gap-1 text-xs font-normal text-sky-700 dark:text-sky-300">
+                              <Undo2 className="mt-0.5 h-3 w-3 flex-shrink-0" />
+                              <span>
+                                Pengganti untuk {item.return_substitute_of.name}{" "}
+                                ({item.return_substitute_of.part_number}) ·
+                                diterima apa adanya lewat retur{" "}
+                                <a
+                                  href="#retur"
+                                  className="font-mono underline-offset-2 hover:underline"
+                                >
+                                  {item.return_substitute_of.kode_retur}
+                                </a>
+                              </span>
+                            </div>
+                          )}
                           {item.description && (
                             <div className="text-xs text-muted-foreground mt-1 italic font-normal">
                               &quot;<NoteWithLinks text={item.description} />
@@ -4222,6 +4320,9 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
           onOpenChange={setIsReceiveDialogOpen}
           items={po.items || []}
           receiveRecord={po.receive_record}
+          returnLedger={po.return_ledger}
+          floors={checklistFloors}
+          poId={po.id}
           onSubmit={handleSubmitReceive}
           isSubmitting={actionLoading}
         />
@@ -4528,23 +4629,51 @@ const PrintableReceiveRecord = ({
     </tr>
   );
 
+  // Baris record -> buku retur baris PO (retur terbuka / ditutup), supaya
+  // qty yang ditutup lewat retur tidak tercetak "Tidak Sesuai".
+  const ledgerByRecord = new Map(
+    poLineLedger(po)
+      .filter((l) => l.recordIndex !== -1)
+      .map((l) => [l.recordIndex, l] as const),
+  );
+
   const renderRow = (
     item: ReceiveRecord["items"][number],
-    _index: number,
+    index: number,
     ref?: React.Ref<HTMLTableRowElement>,
   ) => {
-    const match = item.received_qty === item.ordered_qty;
+    const line = ledgerByRecord.get(index);
+    const substitute = line ? po.items?.[line.lineIndex]?.return_substitute_of : null;
+    const match = line
+      ? line.isFull
+      : item.received_qty === item.ordered_qty;
     return (
       <tr
-        key={item.part_number}
+        key={`${item.part_number}-${index}`}
         ref={ref}
         className="border-b border-gray-300"
       >
-        <td className="py-2 pr-2">{item.part_name}</td>
+        <td className="py-2 pr-2">
+          {item.part_name}
+          {substitute && (
+            <span className="block text-[10px] italic text-gray-500">
+              Pengganti untuk {substitute.name} (retur {substitute.kode_retur})
+            </span>
+          )}
+        </td>
         <td className="text-right py-2 px-2">{item.ordered_qty}</td>
         <td className="text-right py-2 px-2">{item.received_qty}</td>
         <td className="text-center py-2 pl-2">
-          {match ? "Sesuai" : "Tidak Sesuai"}
+          {line && line.Ro > RETURN_EPS
+            ? `Retur ${line.Ro}`
+            : match
+              ? "Sesuai"
+              : "Tidak Sesuai"}
+          {line && line.Rc > RETURN_EPS && (
+            <span className="block text-[10px] text-gray-500">
+              {line.Rc} ditutup (retur)
+            </span>
+          )}
         </td>
       </tr>
     );

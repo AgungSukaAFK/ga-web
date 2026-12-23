@@ -114,6 +114,8 @@ interface PoLineView {
   arrived: number;
   coverage: number;
   ordered: number;
+  // Qty retur terbuka (lib/poReturn.ts) - masih utang vendor.
+  returning?: number;
 }
 
 // Hal yang dibaca berulang oleh tiap tahap.
@@ -207,6 +209,7 @@ const toLineViews = (po: PurchaseOrderDetail, trackingPo: TrackingPo): PoLineVie
       arrived: isFullWithoutRecord ? line.coverage : line.received,
       coverage: line.coverage,
       ordered: toQty(withPart[index].qty),
+      returning: line.returnOpen,
     })),
     // Item lama tanpa part number tidak tercatat di `receive_record`.
     ...items
@@ -274,10 +277,13 @@ const buildArrivalItemStep = (
       ? { state: "skipped", caption: "Dikonfirmasi langsung requester" }
       : { state: "done", caption: `Sudah tiba di ${place}` };
   }
-  if (arrived > EPS) {
+  if (arrived > EPS || (line.returning || 0) > EPS) {
+    const returning = line.returning || 0;
     return {
       state: "partial",
-      caption: `Tiba ${arrived} / ${coverage} ${uom}`.trim(),
+      caption: `Tiba ${arrived} / ${coverage} ${uom}${
+        returning > EPS ? ` · ${returning} diretur ke vendor` : ""
+      }`.trim(),
       owner: arrivalOwner,
     };
   }

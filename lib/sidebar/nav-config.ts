@@ -37,6 +37,7 @@ import {
   PiggyBank,
   ShieldAlert,
   Speaker,
+  Undo2,
   Warehouse,
   Workflow,
 } from "lucide-react";
@@ -174,6 +175,23 @@ function buildMainItems(profile: NavProfile): NavItem[] {
       title: "Cost Center Management",
       url: "/cost-center-management",
       icon: BadgeDollarSign,
+    });
+  }
+
+  // Retur Barang PO: pengelola retur (GA, Purchasing, Finance) & admin -
+  // tepat di bawah "Purchase Order".
+  if (
+    isGADepartment(profile?.department) ||
+    ["Purchasing", "Procurement", "Finance"].includes(
+      profile?.department || "",
+    ) ||
+    profile?.role === "admin"
+  ) {
+    const poIdx = baseNav.findIndex((item) => item.title === "Purchase Order");
+    baseNav.splice(poIdx !== -1 ? poIdx + 1 : baseNav.length, 0, {
+      title: "Retur Barang",
+      url: "/retur-barang",
+      icon: Undo2,
     });
   }
 

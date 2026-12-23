@@ -4,6 +4,21 @@ import { createClient } from "@/lib/supabase/client";
 import { computePoFinancials } from "@/lib/po-calc";
 import { deriveReceiveDrivenStatus } from "@/lib/requesterReceipt";
 import {
+  PoForBreakdown,
+  PoQtyBreakdownEntry,
+  buildPoQtyBreakdown,
+  getOrderRemainingQty,
+} from "@/lib/poBreakdown";
+import {
+  RETURN_EPS,
+  cleanReturnError,
+  hasReturnLedger,
+  openReturnByRow,
+  poLineLedger,
+  resolveRowReceiveStatus,
+  roundQty,
+} from "@/lib/poReturn";
+import {
   Approval,
   Barang,
   MaterialRequest,
@@ -15,6 +30,8 @@ import {
   Attachment,
   POItem,
   PoClosedRemainder,
+  PoReturn,
+  PoReturnReason,
   ReceiveRecord,
   ReceiveRecordItem,
 } from "@/type";
@@ -286,7 +303,7 @@ export const fetchMrsForPoPicker = async (
   if (eligibleStatusMrs.length > 0) {
     const { data: pos, error: posError } = await supabase
       .from("purchase_orders")
-      .select("id, kode_po, status, items, closed_remainder, mr_id")
+      .select("id, kode_po, status, items, closed_remainder, return_ledger, mr_id")
       .in(
         "mr_id",
         eligibleStatusMrs.map((mr) => mr.id),
@@ -435,13 +452,9 @@ export const generatePoCode = async (
   return `${prefix}/PO/${currentMonthRoman}/${currentYearYY}/${identifier}/${nextNumber}`;
 };
 
-export interface PoQtyBreakdownEntry {
-  kode_po: string;
-  po_id?: number;
-  po_status: string;
-  qty: number;
-  is_manual?: boolean;
-}
+// Inti hitungan qty ter-PO ada di lib/poBreakdown.ts (murni).
+export type { PoQtyBreakdownEntry, PoForBreakdown } from "@/lib/poBreakdown";
+export { buildPoQtyBreakdown, getOrderRemainingQty } from "@/lib/poBreakdown";
 
 // Ringkasan qty per part_number dari semua PO (selain yang Rejected) yang
 // terhubung ke satu MR (1 PO cuma bisa merujuk 1 mr_id, jadi cukup query by
@@ -459,7 +472,7 @@ export const fetchPoQtyBreakdownForMr = async (
   const [posResult, mrResult] = await Promise.all([
     supabase
       .from("purchase_orders")
-      .select("id, kode_po, status, items, closed_remainder")
+      .select("id, kode_po, status, items, closed_remainder, return_ledger")
       .eq("mr_id", mrId)
       .not("status", "in", INACTIVE_DOC_STATUS_FILTER),
     supabase
@@ -473,123 +486,6 @@ export const fetchPoQtyBreakdownForMr = async (
   if (error || !data) return {};
 
   return buildPoQtyBreakdown(data, (mrResult.data?.orders as any[]) || []);
-};
-
-export type PoForBreakdown = {
-  id: number;
-  kode_po: string;
-  status: string;
-  items: POItem[] | null;
-  closed_remainder?: PoClosedRemainder | null;
-};
-
-// Inti fetchPoQtyBreakdownForMr tanpa fetch - dipisah supaya bisa dipakai
-// batch untuk banyak MR sekaligus (fetchMrsForPoPicker). `orders` = Order
-// MR mentah (dibaca manual_po_links & conversion_history-nya).
-export const buildPoQtyBreakdown = (
-  pos: PoForBreakdown[],
-  orders: any[],
-): Record<string, PoQtyBreakdownEntry[]> => {
-  const poStatusByCode = new Map(pos.map((po) => [po.kode_po, po.status]));
-  const poIdByCode = new Map(pos.map((po) => [po.kode_po, po.id]));
-
-  const breakdown: Record<string, PoQtyBreakdownEntry[]> = {};
-  for (const po of pos) {
-    const items: POItem[] = Array.isArray(po.items) ? po.items : [];
-    // Sisa PO yang ditutup admin tidak akan dikirim - tidak dihitung ter-PO.
-    const closedQty = new Map<string, number>();
-    for (const c of po.closed_remainder?.items || []) {
-      closedQty.set(c.part_number, (closedQty.get(c.part_number) || 0) + c.closed_qty);
-    }
-    for (const item of items) {
-      if (!item.part_number) continue;
-      if (!breakdown[item.part_number]) breakdown[item.part_number] = [];
-      const closed = Math.min(closedQty.get(item.part_number) || 0, item.qty);
-      closedQty.set(item.part_number, (closedQty.get(item.part_number) || 0) - closed);
-      breakdown[item.part_number].push({
-        kode_po: po.kode_po,
-        po_id: po.id,
-        po_status: po.status,
-        qty: item.qty - closed,
-      });
-    }
-  }
-
-  for (const order of orders) {
-    if (!order.part_number || !Array.isArray(order.manual_po_links)) continue;
-    for (const link of order.manual_po_links) {
-      if (!breakdown[order.part_number]) breakdown[order.part_number] = [];
-      // Hindari dobel-hitung kalau kode_po yang sama kebetulan juga
-      // ke-detect otomatis (part_number sebenarnya cocok).
-      if (
-        breakdown[order.part_number].some(
-          (e) => e.kode_po === link.kode_po && !e.is_manual,
-        )
-      ) {
-        continue;
-      }
-      breakdown[order.part_number].push({
-        kode_po: link.kode_po,
-        po_id: poIdByCode.get(link.kode_po),
-        po_status: poStatusByCode.get(link.kode_po) || "—",
-        qty: link.qty,
-        is_manual: true,
-      });
-    }
-  }
-
-  // Item yang pernah "Konversi Barang" (lihat mr-management/edit/[id]/page.tsx)
-  // bisa punya PO lama yang SENGAJA tidak ikut dikonversi - PO itu masih
-  // pakai part_number LAMA. Supaya qty-nya tetap ke-hitung sebagai bagian
-  // dari item ini (bukan hilang), gabungkan entry di bawah part_number lama
-  // ke bucket part_number SEKARANG.
-  for (const order of orders) {
-    if (!order.part_number || !Array.isArray(order.conversion_history)) {
-      continue;
-    }
-    for (const record of order.conversion_history as MrConversionRecord[]) {
-      const oldPn = record.from_part_number;
-      if (!oldPn || oldPn === order.part_number) continue;
-      const oldEntries = breakdown[oldPn];
-      if (!oldEntries || oldEntries.length === 0) continue;
-      if (!breakdown[order.part_number]) breakdown[order.part_number] = [];
-      for (const entry of oldEntries) {
-        if (
-          breakdown[order.part_number].some(
-            (e) => e.kode_po === entry.kode_po,
-          )
-        ) {
-          continue;
-        }
-        breakdown[order.part_number].push(entry);
-      }
-    }
-  }
-
-  return breakdown;
-};
-
-// Qty item MR yang masih tersisa & belum ke-cover PO manapun (qty MR
-// dikurangi qty kumulatif dari semua PO yang sudah nyantol, termasuk link
-// manual, DAN qty yang sudah dipenuhi langsung dari Stok GA - lihat
-// addStockFulfillment/services/mrService.ts - supaya Purchasing tidak diminta
-// bikin PO utk qty yang sudah selesai dari stok). Dipakai halaman Buat PO
-// (per item) & fetchMrsForPoPicker (MR masih bisa di-PO-kan atau tidak).
-export const getOrderRemainingQty = (
-  order: any,
-  breakdown: Record<string, PoQtyBreakdownEntry[]>,
-): number => {
-  const covered = order.part_number
-    ? (breakdown[order.part_number] || []).reduce(
-        (sum, e) => sum + (e.qty || 0),
-        0,
-      )
-    : 0;
-  const fromStock = (order.stock_fulfillments || []).reduce(
-    (sum: number, e: { qty: number }) => sum + (e.qty || 0),
-    0,
-  );
-  return Math.max(0, Number(order.qty) - covered - fromStock);
 };
 
 // Daftar PO milik satu MR (dipakai utk picker "link manual ke PO").
@@ -1141,6 +1037,17 @@ export const fetchReceivedQtyByOrderIndex = async (
   return totals;
 };
 
+/** Barang ditolak di checklist penerimaan -> kasus retur baru (lib/poReturn.ts). */
+export interface ChecklistRejection {
+  /** Index baris di `po.items`. */
+  lineIndex: number;
+  qty: number;
+  reason: PoReturnReason;
+  received_item_desc: string;
+  note: string;
+  attachments: Attachment[];
+}
+
 /**
  * Submit/edit checklist penerimaan barang (Receiver) - dipakai baik dari
  * step approval "Receiver" maupun tombol GA Receive manual (disatukan,
@@ -1166,11 +1073,14 @@ export const submitReceiveRecord = async (
   // Qty diterima per baris `po.items` yang punya part_number (urutan sama),
   // BUKAN per part_number - PO bisa punya part_number kembar.
   receivedQtys: number[],
+  // Barang yang datang tapi ditolak (salah barang / rusak / spek beda) -
+  // jadi kasus retur. Kosong + PO tanpa retur = alur lama persis.
+  rejections: ChecklistRejection[] = [],
 ): Promise<ReceiveRecord> => {
   if (!po.mr_id) throw new Error("PO ini tidak terhubung ke MR.");
   const { data: closedRow } = await supabase
     .from("purchase_orders")
-    .select("closed_remainder")
+    .select("closed_remainder, return_ledger, status, items, receive_record")
     .eq("id", po.id)
     .single();
   if (closedRow?.closed_remainder) {
@@ -1200,6 +1110,9 @@ export const submitReceiveRecord = async (
       received_qty: Math.max(0, Number(receivedQtys[i]) || 0),
     }));
   const isFullMatch = items.every((i) => i.received_qty === i.ordered_qty);
+  const viaReturnRpc =
+    rejections.some((r) => Number(r.qty) > 0) ||
+    hasReturnLedger({ return_ledger: closedRow?.return_ledger });
 
   const receiveRecord: ReceiveRecord = {
     items,
@@ -1245,6 +1158,64 @@ export const submitReceiveRecord = async (
     if (index === -1) return;
     receivedThisPo.set(index, (receivedThisPo.get(index) || 0) + item.received_qty);
   });
+
+  // Ada barang ditolak / PO sudah punya retur -> simpan lewat RPC (kasus retur
+  // dibuat + qty divalidasi di bawah row lock, status PO dihitung DB). Baru
+  // sesudah itu status item MR disesuaikan.
+  let openReturnRows = new Map<number, number>();
+  let savedRecord: ReceiveRecord | null = null;
+  if (viaReturnRpc) {
+    const partLineIndices = (po.items || [])
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => !!item.part_number)
+      .map(({ index }) => index);
+    const ledgerPo = {
+      items: (closedRow?.items as POItem[]) || po.items,
+      receive_record: { ...receiveRecord },
+      closed_remainder: null,
+      return_ledger: closedRow?.return_ledger || null,
+    };
+    const lines = poLineLedger(ledgerPo);
+    for (const rej of rejections) {
+      const line = lines.find((l) => l.lineIndex === rej.lineIndex);
+      const qty = roundQty(Number(rej.qty) || 0);
+      if (!line || qty <= 0) continue;
+      const room = roundQty(line.O - line.T - line.Rc - line.Ro - line.A);
+      if (qty > room + RETURN_EPS) {
+        throw new Error(
+          `"${line.part_name}": diterima + ditolak melebihi qty PO yang masih bisa datang (maks. ditolak ${room}).`,
+        );
+      }
+    }
+    const { data: rpcData, error: rpcError } = await supabase.rpc("po_return_submit_checklist", {
+      p_po_id: po.id,
+      p_expected_status: closedRow?.status ?? po.status,
+      p_receive_record: receiveRecord,
+      p_rejections: rejections
+        .filter((r) => Number(r.qty) > 0)
+        .map((r) => {
+          const recordPos = partLineIndices.indexOf(r.lineIndex);
+          const orderIndex = recordPos === -1 ? -1 : lineOrderIndices[recordPos];
+          return {
+            po_line_index: r.lineIndex,
+            mr_order_index: orderIndex === -1 ? null : orderIndex,
+            qty: roundQty(Number(r.qty)),
+            reason: r.reason,
+            received_item_desc: r.received_item_desc?.trim() || null,
+            note: r.note?.trim() || null,
+            attachments: r.attachments,
+          };
+        }),
+    });
+    if (rpcError) throw new Error(cleanReturnError(rpcError.message));
+    // is_full_match & status PO versi DB (memperhitungkan retur).
+    savedRecord = ((rpcData as any)?.po?.receive_record as ReceiveRecord) || null;
+    const { data: mrCases } = await supabase
+      .from("po_returns")
+      .select("*")
+      .eq("mr_id", po.mr_id);
+    openReturnRows = openReturnByRow((mrCases as PoReturn[]) || []);
+  }
   const handledIndices = new Set<number>();
   for (let lineIndex = 0; lineIndex < items.length; lineIndex++) {
     const item = items[lineIndex];
@@ -1273,7 +1244,8 @@ export const submitReceiveRecord = async (
       order?.status !== MR_ITEM_STATUSES.SHIPPED_BY_VENDOR &&
       order?.status !== MR_ITEM_STATUSES.PROCESSING &&
       order?.status !== MR_ITEM_STATUSES.DITERIMA_GA &&
-      order?.status !== MR_ITEM_STATUSES.PENDING_BAST
+      order?.status !== MR_ITEM_STATUSES.PENDING_BAST &&
+      order?.status !== MR_ITEM_STATUSES.RETUR_VENDOR
     ) {
       continue;
     }
@@ -1297,11 +1269,13 @@ export const submitReceiveRecord = async (
           // pindah ke "On Delivery" saat GA klik "Kirim ke Requester" (lihat
           // sendItemsToRequester, services/mrService.ts) - vendor Site loncat
           // langsung ke "Pending BAST" karena gak ada leg pengiriman GA itu.
-          status: isItemFullyReceived
-            ? isSiteVendor
-              ? MR_ITEM_STATUSES.PENDING_BAST
-              : MR_ITEM_STATUSES.DITERIMA_GA
-            : MR_ITEM_STATUSES.PROCESSING,
+          // Ada qty yang sedang diretur ke vendor -> "Retur Vendor"
+          // (resolveRowReceiveStatus, lib/poReturn.ts).
+          status: resolveRowReceiveStatus({
+            fullyReceived: isItemFullyReceived,
+            openReturn: openReturnRows.get(orderIndex) || 0,
+            isSite: isSiteVendor,
+          }),
           level: "Open 5",
           poRef: isUnlinkedLegacy ? po.kode_po : undefined,
         },
@@ -1322,6 +1296,9 @@ export const submitReceiveRecord = async (
     .eq("id", po.mr_id);
   await recalculateMrStatus(po.mr_id);
   await recalculateMrLevel(po.mr_id);
+
+  // Jalur retur: receive_record & status PO sudah disimpan RPC di atas.
+  if (viaReturnRpc) return savedRecord || receiveRecord;
 
   const hasPaymentValidatorStep = (po.approvals || []).some((a) =>
     isPaymentValidatorApproval(a),

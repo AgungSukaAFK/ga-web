@@ -68,6 +68,10 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LIMIT_OPTIONS, VENDOR_TIPE_OPTIONS, VENDOR_TIPE_LABELS } from "@/type/enum";
 import { Badge } from "@/components/ui/badge";
+import {
+  VendorReturnBadge,
+  useVendorReturnStats,
+} from "@/components/po-return/VendorReturnIndicator";
 import { exportStyledExcel } from "@/lib/excel-export";
 import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 
@@ -285,6 +289,8 @@ export function VendorManagementClientContent() {
 
   // State
   const [vendorList, setVendorList] = useState<Vendor[]>([]);
+  // Riwayat retur 12 bulan per vendor di halaman ini (badge "N retur").
+  const returnStats = useVendorReturnStats(vendorList.map((v) => v.id));
   const [loading, setLoading] = useState(true);
   const [totalItems, setTotalItems] = useState<number>(0);
   const [confirmAction, setConfirmAction] = useState<{
@@ -539,7 +545,12 @@ export function VendorManagementClientContent() {
                   <TableCell className="font-mono text-xs font-semibold">
                     {vendor.kode_vendor}
                   </TableCell>
-                  <TableCell>{vendor.nama_vendor}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {vendor.nama_vendor}
+                      <VendorReturnBadge stat={returnStats.get(vendor.id)} />
+                    </div>
+                  </TableCell>
                   <TableCell>
                     {vendor.tipe_vendor ? (
                       <Badge variant="outline" className="gap-1">

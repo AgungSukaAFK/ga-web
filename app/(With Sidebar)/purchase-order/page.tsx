@@ -59,6 +59,7 @@ import { CreatePOModal } from "./CreatePOModal";
 import { QuickTrackingSlot, useQuickTracking } from "@/components/quick-tracking";
 import { fetchPoQuickTracking } from "@/services/quickTrackingService";
 import { AssetGoodsBadge } from "@/components/asset-goods-badge";
+import { PoReturnBadges } from "@/components/po-return/ReturnBadges";
 import {
   resolveSort,
 } from "@/components/sortable-table-head";
@@ -318,6 +319,7 @@ function PurchaseOrderPageContent() {
   const assetTypeFilter = searchParams.get("asset_type") || "";
   const sortFilter = searchParams.get("sort") || PO_DEFAULT_SORT;
   const approverFilter = searchParams.get("approver") || "";
+  const returFilter = searchParams.get("retur") || "";
 
   // Pilihan filter "Menunggu Approval" (sesuai hak akses company)
   const [pendingApprovers, setPendingApprovers] = useState<PendingApprover[]>(
@@ -354,6 +356,7 @@ function PurchaseOrderPageContent() {
       endDate,
       payment: paymentFilter,
       paymentTerm: paymentTermFilter,
+      retur: returFilter,
     }),
     [
       statusFilter,
@@ -364,6 +367,7 @@ function PurchaseOrderPageContent() {
       endDate,
       paymentFilter,
       paymentTermFilter,
+      returFilter,
     ],
   );
 
@@ -426,7 +430,7 @@ function PurchaseOrderPageContent() {
         // Query Utama
         let query = s.from("purchase_orders").select(
           `
-            id, kode_po, status, total_price, created_at, company_code, approvals, vendor_details, payment_term, dp_paid, bp_paid, items, is_asset, full_received_at,
+            id, kode_po, status, total_price, created_at, company_code, approvals, vendor_details, payment_term, dp_paid, bp_paid, items, is_asset, full_received_at, return_summary,
             users_with_profiles!user_id (nama),
             material_requests!mr_id (
               kode_mr,
@@ -593,6 +597,7 @@ function PurchaseOrderPageContent() {
           <TableCell>
             <div className="flex flex-col items-start gap-1">
               <Badge variant="secondary">{po.status}</Badge>
+              <PoReturnBadges summary={po.return_summary} compact />
               {po.status === "Pending Approval" &&
                 (() => {
                   const approver = getCurrentApprover(po.approvals);
@@ -904,6 +909,13 @@ function PurchaseOrderPageContent() {
             : assetTypeFilter,
       onRemove: () => handleFilterChange({ asset_type: undefined }),
     });
+  if (returFilter)
+    activeFilters.push({
+      key: "retur",
+      label: "Retur Barang",
+      value: returFilter === "active" ? "Retur berjalan" : "Pernah ada retur",
+      onRemove: () => handleFilterChange({ retur: undefined }),
+    });
   if (companyFilter && companyFilter !== "all")
     activeFilters.push({
       key: "company",
@@ -1073,6 +1085,29 @@ function PurchaseOrderPageContent() {
                           {opt.label}
                         </SearchableSelectItem>
                       ))}
+                    </SearchableSelectContent>
+                  </SearchableSelect>
+                </FilterField>
+                <FilterField label="Retur Barang">
+                  <SearchableSelect
+                    onValueChange={(value) =>
+                      handleFilterChange({
+                        retur: value === "all" ? undefined : value,
+                      })
+                    }
+                    value={returFilter || "all"}
+                  >
+                    <SearchableSelectTrigger className="bg-background">
+                      <SearchableSelectValue placeholder="Filter retur..." />
+                    </SearchableSelectTrigger>
+                    <SearchableSelectContent>
+                      <SearchableSelectItem value="all">Semua</SearchableSelectItem>
+                      <SearchableSelectItem value="active">
+                        Retur berjalan
+                      </SearchableSelectItem>
+                      <SearchableSelectItem value="any">
+                        Pernah ada retur
+                      </SearchableSelectItem>
                     </SearchableSelectContent>
                   </SearchableSelect>
                 </FilterField>

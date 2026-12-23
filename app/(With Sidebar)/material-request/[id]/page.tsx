@@ -171,6 +171,13 @@ import { CancelledDocumentNotice } from "@/components/admin-document-actions/Can
 import { ItemLevelBadge } from "@/components/item-level-badge";
 import { AssetGoodsBadge } from "@/components/asset-goods-badge";
 import { CompanyLogoBadge } from "@/components/company-logo-badge";
+import {
+  MrReturnPanel,
+  MrRowReturnNote,
+  ReportMismatchButton,
+  reportCandidatesForRow,
+  useMrReturnData,
+} from "@/components/po-return/MrReturnPanel";
 import { processMrApproval } from "@/services/approvalService";
 import {
   fetchMaterialRequestById,
@@ -340,6 +347,11 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
   const [receiptPreselected, setReceiptPreselected] = useState<number[]>([]);
   const [submittingReceipt, setSubmittingReceipt] = useState(false);
 
+  // --- RETUR BARANG PO (salah barang / rusak) ---
+  const [returnRefreshKey, setReturnRefreshKey] = useState(0);
+  const returnData = useMrReturnData(isNaN(mrId) ? null : mrId, returnRefreshKey);
+  const [reportRow, setReportRow] = useState<number | null>(null);
+
   // --- FETCH DATA ---
   const fetchMrData = async () => {
     if (isNaN(mrId)) {
@@ -383,6 +395,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     fetchPosForMr(mrId).then(setPosForMr);
     fetchTrackingPosForMr(mrId).then(setReceiptPos).catch(console.error);
     fetchActivityLogs("material_request", String(mrId)).then(setTrackingLogs);
+    setReturnRefreshKey((k) => k + 1);
   };
 
   useEffect(() => {
@@ -956,6 +969,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
   // sudah upload BAST / sudah dibatalkan/diganti secara sengaja).
   const ADVANCED_ITEM_STATUSES = [
     "Dikirim Vendor",
+    "Retur Vendor",
     "Diterima GA",
     "On Delivery",
     "Pending BAST",
@@ -1136,6 +1150,18 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
     await Promise.all([
       fetchTrackingPosForMr(mrId).then(setReceiptPos),
       fetchPoQtyBreakdownForMr(mrId).then(setPoBreakdown),
+    ]);
+    setReturnRefreshKey((k) => k + 1);
+  };
+
+  // Dipanggil panel retur sesudah requester memutuskan / melapor (data retur
+  // sendiri sudah dimuat ulang oleh panel).
+  const refreshAfterReturnChange = async () => {
+    await fetchMrData();
+    await Promise.all([
+      fetchTrackingPosForMr(mrId).then(setReceiptPos),
+      fetchPoQtyBreakdownForMr(mrId).then(setPoBreakdown),
+      fetchActivityLogs("material_request", String(mrId)).then(setTrackingLogs),
     ]);
   };
 
@@ -1670,6 +1696,24 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
           .every((app) => app.status === "approved");
 
   const isOwner = currentUser?.id === mr.userid;
+
+  // Retur: kode PO per id (keterangan baris) & baris yang bisa dilaporkan
+  // requester ("Laporkan tidak sesuai").
+  const returnKodePo = new Map(
+    (returnData.ctx?.pos || []).map((p) => [p.id, p.kode_po] as [number, string]),
+  );
+  const reportableRows = new Set<number>(
+    isOwner && !isEditing
+      ? (mr.orders || [])
+          .map((_, i) => i)
+          .filter(
+            (i) =>
+              reportCandidatesForRow(returnData.ctx, returnData.bundle.cases, i)
+                .length > 0,
+          )
+      : [],
+  );
+
   const canDelete =
     isOwner && (mr.status === "Pending Validation" || mr.status === "Draft");
 
@@ -1896,6 +1940,19 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
               mrStatus={mr.status}
               states={receiptStates}
               onConfirm={() => handleOpenReceiptDialog()}
+            />
+          )}
+
+          {!isEditing && (
+            <MrReturnPanel
+              data={returnData}
+              profile={userProfile}
+              userId={currentUser?.id || null}
+              mrRequesterId={mr.userid}
+              reportRow={reportRow}
+              onReportRowChange={setReportRow}
+              onChanged={refreshAfterReturnChange}
+              className="mb-6"
             />
           )}
 
@@ -2260,6 +2317,12 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
                                     <NoteWithLinks text={item.status_note} />
                                   </div>
                                 )}
+                                <MrRowReturnNote
+                                  order={item}
+                                  orderIndex={index}
+                                  cases={returnData.bundle.cases}
+                                  kodePoById={returnKodePo}
+                                />
                               </div>
                             )}
                           </TableCell>
@@ -2392,6 +2455,12 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
                                     </Button>
                                   )}
                               </div>
+
+                              {reportableRows.has(index) && (
+                                <ReportMismatchButton
+                                  onClick={() => setReportRow(index)}
+                                />
+                              )}
 
                               {(() => {
                                 const linkedPos = item.part_number

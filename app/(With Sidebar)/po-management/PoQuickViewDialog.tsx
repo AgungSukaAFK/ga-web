@@ -50,6 +50,7 @@ import { CopyTextButton } from "@/components/ui/copy-text-button";
 import { ActivityLogDialog } from "@/components/activity-log-dialog";
 import { AdminDocumentActionsMenu } from "@/components/admin-document-actions/AdminDocumentActionsMenu";
 import { fetchPurchaseOrderById } from "@/services/purchaseOrderService";
+import { PoReturnBadges } from "@/components/po-return/ReturnBadges";
 import { Approval, PurchaseOrderDetail } from "@/type";
 import {
   DOC_STATUS_CANCELLED,
@@ -257,6 +258,7 @@ export function PoQuickViewDialog({
               <InfoCell icon={Tag} label="Status">
                 <div className="flex flex-col items-start gap-1">
                   <PoStatusBadge status={po.status} />
+                  <PoReturnBadges summary={po.return_summary} compact />
                   {currentApprover && (
                     <span className="text-[11px] font-normal text-muted-foreground">
                       Menunggu {currentApprover.nama}

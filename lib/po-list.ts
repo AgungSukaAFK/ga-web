@@ -31,6 +31,9 @@ export type PoListFilters = {
   endDate: string;
   payment: string;
   paymentTerm: string;
+  // Retur barang (0034_po_returns): "active" = ada retur berjalan,
+  // "any" = pernah ada retur.
+  retur?: string;
 };
 
 // Hak akses company, selalu berlaku (termasuk export "Semua data").
@@ -64,6 +67,7 @@ export const applyPoFilters = (query: any, filters: PoListFilters) => {
     endDate,
     payment,
     paymentTerm,
+    retur,
   } = filters;
   let result = query;
   if (status) result = result.eq("status", status);
@@ -87,6 +91,13 @@ export const applyPoFilters = (query: any, filters: PoListFilters) => {
     result = result.eq("dp_bp_shipping_type", paymentTerm);
   } else if (paymentTerm) {
     result = result.ilike("payment_term", `%${paymentTerm}%`);
+  }
+  // return_summary diturunkan DB; angka hitungan dibandingkan sebagai teks
+  // ("1".."n" > "0").
+  if (retur === "active") {
+    result = result.gt("return_summary->>active_count", "0");
+  } else if (retur === "any") {
+    result = result.gt("return_summary->>total_count", "0");
   }
   return result;
 };

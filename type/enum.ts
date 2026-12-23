@@ -314,6 +314,10 @@ export const MR_ITEM_STATUSES = {
   DITERIMA_GA: "Diterima GA",
   ON_DELIVERY: "On Delivery",
   PENDING_BAST: "Pending BAST",
+  // Sebagian qty baris ini sedang diretur ke vendor (salah barang / rusak /
+  // spek beda) - menunggu pengganti / keputusan. Lihat lib/poReturn.ts
+  // (resolveRowReceiveStatus) & 0034_po_returns.sql. BUKAN status tutup.
+  RETUR_VENDOR: "Retur Vendor",
   COMPLETED: "Completed",
   CANCELLED: "Cancelled",
   REPLACED: "Replaced",
@@ -326,6 +330,7 @@ export const MR_ITEM_STATUS_LABELS: Record<string, string> = {
   "Diterima GA": "Diterima GA",
   "On Delivery": "Dalam Pengiriman",
   "Pending BAST": "Pending Terima User",
+  "Retur Vendor": "Retur ke Vendor",
   Completed: "Barang Diterima User",
   Cancelled: "Dibatalkan",
   Replaced: "Diganti",
@@ -352,6 +357,8 @@ export const MR_ITEM_STATUS_COLORS: Record<string, string> = {
     "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
   "Pending BAST":
     "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800",
+  "Retur Vendor":
+    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-900/40 dark:text-rose-300 dark:border-rose-800",
   Completed:
     "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800",
   Cancelled:

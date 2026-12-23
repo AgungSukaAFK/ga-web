@@ -128,6 +128,10 @@ import {
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { logActivity } from "@/services/logService";
 import {
+  fetchActiveReturnRows,
+  fetchPoIdsWithReturnHistory,
+} from "@/services/poReturnService";
+import {
   applyMrSyncPlan,
   planMrEditAgainstPos,
 } from "@/services/mrPoSyncService";
@@ -224,6 +228,13 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
   const router = useRouter();
 
   const [mr, setMr] = useState<MaterialRequest | null>(null);
+  // Baris yang dirujuk retur barang aktif (index -> kode retur): tidak boleh
+  // dikonversi / dihapus (DB juga menolak lewat trigger guard_mr_return_rows).
+  const [returnLockedRows, setReturnLockedRows] = useState<
+    Map<number, string[]>
+  >(new Map());
+  // Menghapus baris sebelum baris yang diretur akan menggeser index-nya.
+  const maxReturnLockedRow = Math.max(-1, ...returnLockedRows.keys());
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [userProfile, setUserProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -317,6 +328,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
         due_date: mrData.due_date ? new Date(mrData.due_date) : undefined,
       };
       setMr(initialData as any);
+      fetchActiveReturnRows(mrId).then(setReturnLockedRows);
       changeBaselineRef.current = JSON.parse(JSON.stringify(initialData));
       approvalBaselineRef.current = {
         approvals: JSON.parse(JSON.stringify(initialData.approvals)),
@@ -804,6 +816,11 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
     Set<number>
   >(new Set());
   const [convertSubmitting, setConvertSubmitting] = useState(false);
+  // PO terkait yang punya riwayat retur - item-nya terkunci, jadi tidak bisa
+  // ikut dikonversi (tetap pakai identitas lama).
+  const [convertReturnLockedPoIds, setConvertReturnLockedPoIds] = useState<
+    Set<number>
+  >(new Set());
   const [isPriceConfirmOpen, setIsPriceConfirmOpen] = useState(false);
   const [pendingPriceMismatches, setPendingPriceMismatches] = useState<
     { po: PoForConversion; item: POItem }[]
@@ -848,9 +865,14 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
         Number(mr.id),
         currentItem.part_number,
       );
+      const locked = await fetchPoIdsWithReturnHistory(pos.map((p) => p.id));
+      setConvertReturnLockedPoIds(locked);
       setConvertLinkedPos(pos);
-      // Default: semua PO yang ditemukan dicentang utk ikut dikonversi.
-      setConvertSelectedPoIds(new Set(pos.map((p) => p.id)));
+      // Default: semua PO yang ditemukan dicentang utk ikut dikonversi
+      // (kecuali PO yang item-nya terkunci karena riwayat retur).
+      setConvertSelectedPoIds(
+        new Set(pos.filter((p) => !locked.has(p.id)).map((p) => p.id)),
+      );
     } catch (err: any) {
       toast.error("Gagal mengecek PO terkait", { description: err.message });
     } finally {
@@ -859,6 +881,7 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
   };
 
   const toggleConvertPo = (id: number) => {
+    if (convertReturnLockedPoIds.has(id)) return;
     setConvertSelectedPoIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -1741,18 +1764,32 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                                   <Button
                                     variant="outline"
                                     size="icon"
-                                    title="Konversi Barang"
+                                    title={
+                                      returnLockedRows.has(index)
+                                        ? `Sedang diretur ke vendor (${returnLockedRows.get(index)!.join(", ")}) - selesaikan returnya dulu`
+                                        : "Konversi Barang"
+                                    }
                                     onClick={() => handleOpenConvertDialog(index)}
-                                    disabled={actionLoading}
+                                    disabled={
+                                      actionLoading || returnLockedRows.has(index)
+                                    }
                                   >
                                     <ArrowLeftRight className="h-4 w-4" />
                                   </Button>
                                   <Button
                                     variant="destructive"
                                     size="icon"
-                                    title="Hapus Item"
+                                    title={
+                                      returnLockedRows.has(index)
+                                        ? `Sedang diretur ke vendor (${returnLockedRows.get(index)!.join(", ")}) - tidak bisa dihapus`
+                                        : index < maxReturnLockedRow
+                                          ? "Tidak bisa dihapus - akan menggeser urutan baris yang sedang diretur ke vendor"
+                                          : "Hapus Item"
+                                    }
                                     onClick={() => removeItem(index)}
-                                    disabled={actionLoading}
+                                    disabled={
+                                      actionLoading || index <= maxReturnLockedRow
+                                    }
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -2110,11 +2147,15 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                       {convertLinkedPos.map((po) => {
                         const isSafeToKeep = po.status === "Full Received";
                         const isSelected = convertSelectedPoIds.has(po.id);
+                        const isReturnLocked = convertReturnLockedPoIds.has(
+                          po.id,
+                        );
                         return (
                           <div key={po.id} className="p-2 space-y-1">
                             <label className="flex items-center gap-2 text-sm cursor-pointer">
                               <Checkbox
                                 checked={isSelected}
+                                disabled={isReturnLocked}
                                 onCheckedChange={() => toggleConvertPo(po.id)}
                               />
                               <span className="font-medium">
@@ -2124,7 +2165,18 @@ function AdminEditMRPageContent({ params }: { params: { id: string } }) {
                                 {po.status}
                               </Badge>
                             </label>
-                            {!isSelected && (
+                            {isReturnLocked && (
+                              <div className="text-xs flex items-start gap-1 pl-6 text-rose-600">
+                                <AlertTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
+                                <span>
+                                  PO ini punya riwayat retur barang - item-nya
+                                  terkunci dan tetap pakai identitas lama.
+                                  Barang pengganti dari retur diproses lewat
+                                  kartu Retur di detail PO.
+                                </span>
+                              </div>
+                            )}
+                            {!isSelected && !isReturnLocked && (
                               <div
                                 className={cn(
                                   "text-xs flex items-start gap-1 pl-6",

@@ -161,6 +161,7 @@ const PIPELINE_STAGES: { key: string; label: string }[] = [
   { key: MR_ITEM_STATUSES.PENDING, label: "Pending" },
   { key: MR_ITEM_STATUSES.PROCESSING, label: "Processing" },
   { key: MR_ITEM_STATUSES.SHIPPED_BY_VENDOR, label: "Dikirim Vendor" },
+  { key: MR_ITEM_STATUSES.RETUR_VENDOR, label: "Retur ke Vendor" },
   { key: MR_ITEM_STATUSES.DITERIMA_GA, label: "Diterima GA" },
   { key: MR_ITEM_STATUSES.ON_DELIVERY, label: "Dikirim ke Requester" },
   { key: MR_ITEM_STATUSES.COMPLETED, label: "Selesai" },

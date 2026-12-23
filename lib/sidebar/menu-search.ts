@@ -22,6 +22,7 @@ const MENU_KEYWORDS: Record<string, string[]> = {
   "/material-request": ["mr", "permintaan material", "pengajuan", "request", "buat mr", "material"],
   "/mr-saya": ["mr", "mr ku", "my mr", "pengajuan saya", "request saya", "material request saya"],
   "/purchase-order": ["po", "pembelian", "pesanan", "order", "beli", "purchasing"],
+  "/retur-barang": ["retur", "return", "salah barang", "barang rusak", "tukar barang", "refund", "kerugian", "rma"],
   "/barang": ["item", "produk", "material", "katalog", "master barang", "part", "sparepart"],
   "/request-new-item": ["barang baru", "item baru", "tambah barang", "usulan barang", "request item"],
   "/item-requests": ["permintaan barang baru", "request item", "review barang", "usulan barang"],

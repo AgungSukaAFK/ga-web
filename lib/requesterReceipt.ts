@@ -18,6 +18,7 @@ import {
   Order,
   POItem,
   PoClosedRemainder,
+  PoReturnLedgerLine,
   ReceiveRecord,
   ReceiveRecordItem,
   RequesterReceiptAllocation,
@@ -79,7 +80,7 @@ export const deriveReceiveDrivenStatus = (
 };
 
 export const PO_RECEIPT_COLUMNS =
-  "id, kode_po, status, items, approvals, receive_record, closed_remainder";
+  "id, kode_po, status, items, approvals, receive_record, closed_remainder, return_ledger";
 
 export interface ReceiptPo {
   id: number;
@@ -89,6 +90,8 @@ export interface ReceiptPo {
   approvals: Approval[] | null;
   receive_record: ReceiveRecord | null;
   closed_remainder: PoClosedRemainder | null;
+  // Qty retur per baris PO (0034_po_returns.sql, lib/poReturn.ts).
+  return_ledger?: PoReturnLedgerLine[] | null;
 }
 
 // PO yang belum sah secara approval - barangnya belum boleh dikonfirmasi.
@@ -115,6 +118,9 @@ const RECEIPT_ELIGIBLE_STATUSES: string[] = [
   "PO Created", // data lama, lihat submitReceiveRecord
   MR_ITEM_STATUSES.PROCESSING,
   MR_ITEM_STATUSES.SHIPPED_BY_VENDOR,
+  // Sebagian sedang diretur - qty yang sudah sesuai tetap boleh dikonfirmasi,
+  // dibatasi coverage dikurangi retur terbuka (lihat pool di bawah).
+  MR_ITEM_STATUSES.RETUR_VENDOR,
   ...PHYSICALLY_MOVED_STATUSES,
 ];
 
@@ -151,9 +157,18 @@ interface PoLine {
   part_name: string;
   ordered: number;
   received: number;
-  // Qty PO yang benar-benar akan dikirim (setelah sisa ditutup admin).
+  // Qty PO yang benar-benar akan dikirim (setelah sisa ditutup admin dan
+  // retur yang ditutup).
   coverage: number;
+  // Retur (lib/poReturn.ts): terbuka = masih utang vendor, belum boleh
+  // dikonfirmasi; ditutup = vendor tidak akan kirim. 0 untuk PO tanpa retur.
+  returnOpen: number;
+  returnClosed: number;
 }
+
+// Qty baris yang masih bisa dicatat diterima (ordered - Rc - Ro - received).
+const lineCapacity = (line: PoLine) =>
+  roundQty(line.ordered - line.returnClosed - line.returnOpen - line.received);
 
 // Baris `items` PO digabung dengan `receive_record`-nya. Part kembar di satu
 // PO diklaim berurutan, sama seperti submitReceiveRecord.
@@ -163,9 +178,13 @@ export const buildPoLines = (po: ReceiptPo): PoLine[] => {
   for (const c of po.closed_remainder?.items || []) {
     closed.set(c.part_number, (closed.get(c.part_number) || 0) + toQty(c.closed_qty));
   }
+  // Ledger retur per index baris `items` (termasuk baris tanpa part_number).
+  const ledger = new Map<number, PoReturnLedgerLine>();
+  for (const l of po.return_ledger || []) ledger.set(Number(l.line_index), l);
   return (po.items || [])
-    .filter((item) => !!item.part_number)
-    .map((item) => {
+    .map((item, lineIndex) => ({ item, lineIndex }))
+    .filter(({ item }) => !!item.part_number)
+    .map(({ item, lineIndex }) => {
       const recordIndex = records.findIndex(
         (r) => r.part_number === item.part_number,
       );
@@ -177,12 +196,16 @@ export const buildPoLines = (po: ReceiptPo): PoLine[] => {
         item.part_number,
         (closed.get(item.part_number) || 0) - closedQty,
       );
+      const returnOpen = toQty(ledger.get(lineIndex)?.open_qty);
+      const returnClosed = toQty(ledger.get(lineIndex)?.closed_qty);
       return {
         part_number: item.part_number,
         part_name: item.name,
         ordered: record ? toQty(record.ordered_qty) : itemQty,
         received: record ? toQty(record.received_qty) : 0,
-        coverage: itemQty - closedQty,
+        coverage: returnClosed ? roundQty(itemQty - closedQty - returnClosed) : itemQty - closedQty,
+        returnOpen,
+        returnClosed,
       };
     });
 };
@@ -227,10 +250,14 @@ export const getReceiptItemStates = (
 
   // Qty PO per part, dipakai bergiliran supaya baris MR dengan part kembar
   // tidak menghitung qty PO yang sama dua kali.
+  // Retur terbuka belum boleh dikonfirmasi (barangnya masih di vendor).
   const pool = new Map<string, number>();
   for (const po of openPos) {
     for (const line of buildPoLines(po)) {
-      pool.set(line.part_number, (pool.get(line.part_number) || 0) + line.coverage);
+      pool.set(
+        line.part_number,
+        (pool.get(line.part_number) || 0) + line.coverage - line.returnOpen,
+      );
     }
   }
 
@@ -350,8 +377,12 @@ const buildPoUpdate = (
     ordered_qty: line.ordered,
     received_qty: roundQty(line.received),
   }));
-  const isFullMatch = items.every(
-    (i) => Math.abs(i.received_qty - i.ordered_qty) <= EPS,
+  // Sama dengan _po_return_refresh (0034): target = ordered - Rc, dan tidak
+  // boleh ada retur terbuka. PO tanpa retur: received === ordered seperti dulu.
+  const isFullMatch = lines.every(
+    (line) =>
+      Math.abs(roundQty(line.received) - (line.ordered - line.returnClosed)) <= EPS &&
+      line.returnOpen <= EPS,
   );
   const status = deriveReceiveDrivenStatus(
     po.approvals,
@@ -530,7 +561,7 @@ export const planRequesterReceipt = ({
       for (const line of linesByPo.get(po.id) || []) {
         if (need <= EPS) break;
         if (!parts.has(line.part_number)) continue;
-        const add = Math.min(need, roundQty(line.ordered - line.received));
+        const add = Math.min(need, lineCapacity(line));
         if (add <= EPS) continue;
         line.received = roundQty(line.received + add);
         need = roundQty(need - add);
@@ -632,7 +663,10 @@ export const planRemoveReceiptAttachment = ({
     }
 
     const nothingLeft = lines.every((line) => line.received <= EPS);
-    if (nothingLeft && allocations.some((a) => a.created_record)) {
+    // PO yang punya retur tidak boleh kehilangan receive_record (dijaga trigger
+    // guard_po_return) - cukup qty-nya yang dinolkan.
+    const hasReturns = (po.return_ledger || []).length > 0;
+    if (nothingLeft && !hasReturns && allocations.some((a) => a.created_record)) {
       const status = hasUnsettledPayment(po)
         ? "Pending Payment"
         : PO_STATUS_PENDING_RECEIVE;

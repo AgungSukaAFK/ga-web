@@ -1028,6 +1028,7 @@ export const STATUS_GROUPS: {
       { status: "Pending", label: "Menunggu", domain: "item", main: true, desc: "Belum diproses Purchasing dan belum masuk PO mana pun." },
       { status: "Processing", label: "Proses PO", domain: "item", main: true, desc: "Sudah masuk PO dan menunggu pembayaran/pengiriman." },
       { status: "Dikirim Vendor", label: "Dikirim dari Vendor", domain: "item", main: true, desc: "Pembayaran sudah divalidasi dan vendor mulai mengirim, tapi belum diterima fisik." },
+      { status: "Retur Vendor", label: "Retur ke Vendor", domain: "item", desc: "Sebagian/seluruh barang yang datang ditolak (salah barang, rusak, spek beda) dan sedang diretur ke vendor. Menunggu barang pengganti atau keputusan Purchasing/Finance/GA (terima apa adanya, tutup lalu pesan ulang, atau batalkan dari MR). Detailnya di kartu Retur Barang pada PO." },
       { status: "Diterima GA", domain: "item", main: true, desc: "Sudah diterima dan di-checklist GA/Receiver, belum dikirim ke Requester." },
       { status: "On Delivery", label: "Dalam Pengiriman", domain: "item", main: true, desc: "Sedang dikirim ke Requester (atau langsung untuk vendor Site). Requester cukup melakukan konfirmasi." },
       { status: "Completed", label: "Barang Diterima User", domain: "item", main: true, desc: "Requester sudah upload bukti/scan QR. Dipakai untuk laporan." },

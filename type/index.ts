@@ -84,6 +84,28 @@ export interface Order {
   // Konfirmasi terima dari requester, bertumpuk per kedatangan barang - lihat
   // lib/requesterReceipt.ts. Item jadi "Completed" begitu totalnya penuh.
   requester_receipts?: RequesterReceiptEntry[];
+  // Baris hasil "Terima apa adanya" + konversi A -> B dari kasus retur
+  // (planning-retur-po.md §3.5) - qty-nya dipecah dari baris `index`. SENGAJA
+  // bukan `conversion_history`: field itu membuat part lama ikut dicocokkan ke
+  // baris ini (orderPartNumbers) dan bisa merebut coverage baris asalnya.
+  split_from?: {
+    index: number;
+    part_number: string | null;
+    name: string;
+    qty: number;
+    kode_retur: string;
+  };
+  // Konversi seluruh baris A -> B dari kasus retur (tidak dipecah).
+  substitution_history?: {
+    from_barang_id: number | null;
+    from_part_number: string | null;
+    from_name: string;
+    to_part_number: string;
+    to_name: string;
+    qty: number;
+    kode_retur: string;
+    at: string;
+  }[];
 }
 
 // Qty yang ditulis satu konfirmasi ke `receive_record` sebuah PO - disimpan
@@ -342,6 +364,13 @@ export interface POItem {
   is_asset?: boolean; // Dari barang.is_asset - 1 PO tidak boleh campur asset & goods
   // Riwayat penggantian barang di item ini, sama seperti Order.conversion_history.
   conversion_history?: PoConversionRecord[];
+  // Baris hasil konversi A -> B dari kasus retur (lihat Order.split_from).
+  return_substitute_of?: {
+    line_index: number;
+    part_number: string;
+    name: string;
+    kode_retur: string;
+  } | null;
 }
 
 export type PoConversionRecord = Omit<
@@ -404,6 +433,10 @@ export interface PurchaseOrderPayload {
   // bertumpuk. Null selama status masih "Pending Payment"/"Pending Receive"
   // sebelum ada checklist yang disubmit sama sekali.
   receive_record?: ReceiveRecord | null;
+  // Retur barang (0034_po_returns.sql) - SELALU diturunkan dari tabel
+  // po_returns oleh database, tidak pernah ditulis klien.
+  return_ledger?: PoReturnLedgerLine[] | null;
+  return_summary?: PoReturnSummary | null;
   // Umur PO: stempel sekali pas status pertama kali jadi "Full Received"
   // (lihat getFullReceivedStamp, services/purchaseOrderService.ts) - null
   // kalau belum selesai, atau PO ini Full Received dari sebelum fitur ini
@@ -503,6 +536,154 @@ export interface ReceiveRecord {
   requester_confirmed_at?: string;
 }
 
+// ==========================================
+// RETUR BARANG PO (0034_po_returns.sql, planning-retur-po.md)
+// ==========================================
+
+export interface PoReturnLedgerLine {
+  line_index: number; // index di purchase_orders.items
+  part_number: string | null;
+  open_qty: number; // Ro - retur terbuka (masih utang vendor)
+  closed_qty: number; // Rc - retur ditutup (vendor tidak akan kirim)
+}
+
+export interface PoReturnSummary {
+  active_count: number;
+  total_count: number;
+  pending_loss_count: number;
+  loss_charged: number;
+  codes: { kode: string; status: string; part_name: string }[];
+}
+
+export type PoReturnReason = "salah_barang" | "rusak" | "spek_beda" | "lainnya";
+export type PoReturnSource = "checklist" | "susulan" | "laporan_requester";
+export type PoReturnStatus =
+  | "Menunggu Verifikasi GA"
+  | "Menunggu Persetujuan Requester"
+  | "Menunggu Persetujuan Kerugian"
+  | "Menunggu Keputusan"
+  | "Menunggu Pengganti"
+  | "Menunggu Refund"
+  | "Menunggu Pengembalian Barang"
+  | "Selesai"
+  | "Dibatalkan";
+
+export interface PoReturnPendingAccept {
+  qty: number;
+  convert: boolean;
+  to_barang_id?: number | null;
+  to_part_number?: string | null;
+  to_name?: string | null;
+  to_uom?: string | null;
+  note?: string | null;
+  requested_by: string;
+  requested_by_name: string;
+  requested_at: string;
+}
+
+export interface PoReturn {
+  id: number;
+  kode_retur: string;
+  po_id: number;
+  mr_id: number | null;
+  vendor_id: number | null;
+  vendor_name: string | null;
+  company_code: string;
+  po_line_index: number;
+  mr_order_index: number | null;
+  part_number: string;
+  part_name: string;
+  uom: string | null;
+  unit_price: number;
+  value_factor: number;
+  reason: PoReturnReason;
+  received_item_desc: string | null;
+  note: string | null;
+  attachments: Attachment[];
+  source: PoReturnSource;
+  verified: boolean;
+  reported_qty: number | null;
+  decision: "tukar" | null;
+  qty_rejected: number;
+  qty_replaced: number;
+  qty_accepted_as_is: number;
+  qty_closed: number;
+  wrong_in: number;
+  wrong_returned: number;
+  wrong_kept: number;
+  value_closed: number;
+  settled_tutup: number;
+  settled_potongan: number;
+  loss_charged: number;
+  pending_accept: PoReturnPendingAccept | null;
+  status: PoReturnStatus;
+  cancel_reason: string | null;
+  version: number;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+}
+
+export interface PoReturnEvent {
+  id: number;
+  return_id: number;
+  type: string;
+  qty: number | null;
+  amount: number | null;
+  payload: Record<string, any>;
+  attachments: Attachment[];
+  note: string | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  created_at: string;
+}
+
+export interface PoReturnSettlement {
+  id: number;
+  return_id: number;
+  kind: "refund" | "potong_tagihan" | "potongan";
+  purpose: "tutup" | "apa_adanya";
+  amount: number;
+  recovered: number;
+  paid_at: string | null;
+  attachments: Attachment[];
+  note: string | null;
+  recorded_by_name: string | null;
+  created_at: string;
+}
+
+export interface PoReturnLossStep {
+  type: string; // Mengetahui / Menyetujui / Payment Approval / Admin
+  status: "pending" | "approved" | "rejected";
+  userid: string | null;
+  nama: string;
+  email?: string | null;
+  role?: string | null;
+  department?: string | null;
+  processed_at?: string | null;
+  rejection_note?: string | null;
+  processed_by_admin?: { userid: string; nama: string; processed_at: string } | null;
+}
+
+export interface PoReturnLossRequest {
+  id: number;
+  return_id: number;
+  amount: number;
+  charged: number;
+  charged_remaining: number;
+  cost_center_id: number;
+  reason: string;
+  attachments: Attachment[];
+  approvals: PoReturnLossStep[];
+  status: "pending" | "approved" | "rejected";
+  decided_at: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  cost_centers?: { name: string; code: string | null } | null;
+}
+
 export interface MaterialRequestListItem {
   id: string;
   kode_mr: string;
@@ -546,6 +727,8 @@ export interface PurchaseOrderListItem {
   is_asset?: boolean | null;
   // Umur PO - lihat komentar full_received_at di MaterialRequest.
   full_received_at?: string | null;
+  // Ringkasan retur barang (diturunkan DB, 0034_po_returns).
+  return_summary?: PoReturnSummary | null;
 }
 
 export interface Barang {
@@ -665,6 +848,8 @@ export interface PurchaseOrderDetail extends Omit<
   cancel_reason?: string | null;
   refund_note?: string | null;
   closed_remainder?: PoClosedRemainder | null;
+  return_ledger?: PoReturnLedgerLine[] | null;
+  return_summary?: PoReturnSummary | null;
   material_requests:
     | (MaterialRequest & {
         users_with_profiles: { nama: string } | null;
@@ -713,6 +898,10 @@ export interface PurchaseOrder {
   dp_paid?: boolean | null;
   bp_paid?: boolean | null;
   receive_record?: ReceiveRecord | null;
+  // Retur barang (0034_po_returns.sql) - SELALU diturunkan dari tabel
+  // po_returns oleh database, tidak pernah ditulis klien.
+  return_ledger?: PoReturnLedgerLine[] | null;
+  return_summary?: PoReturnSummary | null;
 
   // Jejak "Aksi Admin > Batalkan PO" (0018_admin_document_actions.sql) -
   // refund_note wajib kalau PO sudah dibayar saat dibatalkan.
@@ -820,6 +1009,18 @@ export type NotificationType =
   | "po_payment_reverted"
   | "po_receipt_reverted"
   | "po_creator_changed"
+  | "po_return_created"
+  | "po_return_reported"
+  | "po_return_decision"
+  | "po_return_accept_requested"
+  | "po_return_accept_decided"
+  | "po_return_replacement_received"
+  | "po_return_qty_closed"
+  | "po_return_settlement"
+  | "po_return_loss_requested"
+  | "po_return_loss_ready_admin"
+  | "po_return_loss_decided"
+  | "po_return_done"
   | "pc_submitted"
   | "pc_routed"
   | "pc_approved_step"
@@ -874,7 +1075,10 @@ export type MrItemStatus =
   | "Pending BAST"
   | "Completed" // Requester sudah upload BAST utk item ini
   | "Cancelled" // Dibatalkan oleh Purchasing
-  | "Replaced"; // Diganti dengan barang lain
+  | "Replaced" // Diganti dengan barang lain
+  // Sebagian/semua qty barang yang datang ditolak (salah/rusak/spek beda) dan
+  // sedang diretur ke vendor - lihat lib/poReturn.ts resolveRowReceiveStatus.
+  | "Retur Vendor";
 
 // ==========================================
 // KEBUTUHAN MODUL PETTY CASH (STANDALONE)

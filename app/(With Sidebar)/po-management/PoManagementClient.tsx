@@ -62,6 +62,7 @@ import { exportStyledExcel, fetchAllRows } from "@/lib/excel-export";
 import { PurchaseOrderListItem, Profile, Approval } from "@/type";
 import { formatCurrency, formatDateFriendly, getCurrentApprover } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { PoReturnBadges } from "@/components/po-return/ReturnBadges";
 import {
   LIMIT_OPTIONS,
   STATUS_OPTIONS,
@@ -147,6 +148,7 @@ export function PoManagementClientContent() {
   const endDate = searchParams.get("end_date") || "";
   const paymentFilter = searchParams.get("payment_status") || "";
   const paymentTermFilter = searchParams.get("payment_term_filter") || "";
+  const returFilter = searchParams.get("retur") || "";
 
   const poFilters = useMemo<PoListFilters>(
     () => ({
@@ -158,6 +160,7 @@ export function PoManagementClientContent() {
       endDate,
       payment: paymentFilter,
       paymentTerm: paymentTermFilter,
+      retur: returFilter,
     }),
     [
       statusFilter,
@@ -167,6 +170,7 @@ export function PoManagementClientContent() {
       endDate,
       paymentFilter,
       paymentTermFilter,
+      returFilter,
     ],
   );
 
@@ -258,7 +262,7 @@ export function PoManagementClientContent() {
       // Query Builder
       let query = s.from("purchase_orders").select(
         `
-            id, kode_po, status, total_price, created_at, company_code, approvals, payment_term, dp_paid, bp_paid,
+            id, kode_po, status, total_price, created_at, company_code, approvals, payment_term, dp_paid, bp_paid, return_summary,
             users_with_profiles!user_id (nama),
             material_requests!mr_id (kode_mr)
           `,
@@ -487,6 +491,13 @@ export function PoManagementClientContent() {
       value: filterOptionLabel(PAYMENT_TERM_OPTIONS, paymentTermFilter),
       onRemove: () => handleFilterChange({ payment_term_filter: undefined }),
     });
+  if (returFilter)
+    activeFilters.push({
+      key: "retur",
+      label: "Retur Barang",
+      value: returFilter === "active" ? "Retur berjalan" : "Pernah ada retur",
+      onRemove: () => handleFilterChange({ retur: undefined }),
+    });
   if (companyFilter && companyFilter !== "all")
     activeFilters.push({
       key: "company",
@@ -547,6 +558,7 @@ export function PoManagementClientContent() {
           <TableCell>
             <div className="flex flex-col items-start gap-1">
               <PoStatusBadge status={po.status} />
+              <PoReturnBadges summary={po.return_summary} compact />
               {approver && (
                 <span className="text-[11px] text-muted-foreground">
                   {approver.nama}
@@ -658,6 +670,26 @@ export function PoManagementClientContent() {
                       {opt.label}
                     </SearchableSelectItem>
                   ))}
+                </SearchableSelectContent>
+              </SearchableSelect>
+            </FilterField>
+            {/* 3b. Retur Barang */}
+            <FilterField label="Retur Barang">
+              <SearchableSelect
+                onValueChange={(value) =>
+                  handleFilterChange({
+                    retur: value === "all" ? undefined : value,
+                  })
+                }
+                value={returFilter || "all"}
+              >
+                <SearchableSelectTrigger className="bg-background">
+                  <SearchableSelectValue placeholder="Filter retur" />
+                </SearchableSelectTrigger>
+                <SearchableSelectContent>
+                  <SearchableSelectItem value="all">Semua</SearchableSelectItem>
+                  <SearchableSelectItem value="active">Retur berjalan</SearchableSelectItem>
+                  <SearchableSelectItem value="any">Pernah ada retur</SearchableSelectItem>
                 </SearchableSelectContent>
               </SearchableSelect>
             </FilterField>

@@ -24,6 +24,7 @@ import {
   Mail,
   MessageSquare,
   Search,
+  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -50,7 +51,13 @@ const PAGE_SIZE = 30;
 // ---------------- Kategori & modul ----------------
 
 type CategoryKey =
-  "mention" | "baru" | "disetujui" | "ditolak" | "followup" | "info";
+  | "mention"
+  | "baru"
+  | "disetujui"
+  | "ditolak"
+  | "followup"
+  | "retur"
+  | "info";
 
 const CATEGORIES: Record<
   CategoryKey,
@@ -122,6 +129,26 @@ const CATEGORIES: Record<
     types: ["mr_followup_requested", "po_followup_requested"],
     icon: BellRing,
     badge: "bg-amber-500",
+  },
+  // Retur Barang PO (salah barang / rusak) - lihat services/poReturnService.ts.
+  retur: {
+    label: "Retur Barang",
+    types: [
+      "po_return_created",
+      "po_return_reported",
+      "po_return_decision",
+      "po_return_accept_requested",
+      "po_return_accept_decided",
+      "po_return_replacement_received",
+      "po_return_qty_closed",
+      "po_return_settlement",
+      "po_return_loss_requested",
+      "po_return_loss_ready_admin",
+      "po_return_loss_decided",
+      "po_return_done",
+    ],
+    icon: Undo2,
+    badge: "bg-rose-500",
   },
   info: {
     label: "Info",

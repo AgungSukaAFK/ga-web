@@ -150,6 +150,11 @@ import {
   VendorQuickEditDialog,
   toStoredVendorDetails,
 } from "@/components/vendor-quick-edit-dialog";
+import {
+  VendorReturnBadge,
+  VendorReturnHint,
+  useVendorReturnStats,
+} from "@/components/po-return/VendorReturnIndicator";
 import { BarangSearchCombobox } from "../BarangSearchCombobox";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -212,6 +217,8 @@ function VendorSearchCombobox({
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [results, setResults] = useState<Vendor[]>([]);
+  // Riwayat retur 12 bulan per vendor di hasil pencarian (badge "N retur").
+  const returnStats = useVendorReturnStats(results.map((v) => v.id));
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -273,8 +280,9 @@ function VendorSearchCombobox({
                       <span className="font-semibold [overflow-wrap:anywhere]">
                         {vendor.nama_vendor}
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         {vendor.kode_vendor}
+                        <VendorReturnBadge stat={returnStats.get(vendor.id)} />
                       </span>
                     </div>
                   </CommandItem>
@@ -296,6 +304,10 @@ function VendorSearchCombobox({
           </button>
         </p>
       )}
+      <VendorReturnHint
+        vendorId={poForm.vendor_details?.vendor_id}
+        vendorName={poForm.vendor_details?.nama_vendor}
+      />
     </div>
   );
 }

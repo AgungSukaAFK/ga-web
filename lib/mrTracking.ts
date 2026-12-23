@@ -114,6 +114,8 @@ export const ITEM_RANK: Record<string, number> = {
   [MR_ITEM_STATUSES.PROCESSING]: 1,
   "PO Created": 1, // data lama
   [MR_ITEM_STATUSES.SHIPPED_BY_VENDOR]: 2,
+  // Sebagian diretur - menunggu pengganti / keputusan vendor (lib/poReturn.ts).
+  [MR_ITEM_STATUSES.RETUR_VENDOR]: 2,
   [MR_ITEM_STATUSES.DITERIMA_GA]: 3,
   [MR_ITEM_STATUSES.ON_DELIVERY]: 4,
   [MR_ITEM_STATUSES.PENDING_BAST]: 4,
@@ -377,6 +379,17 @@ const buildGaStep = (
   const bypassed = wasConfirmedBeforeGa(order);
   if (bypassed && gaQty <= EPS && rank === 5) {
     return { state: "skipped", caption: "Dikonfirmasi langsung requester" };
+  }
+  if (order.status === MR_ITEM_STATUSES.RETUR_VENDOR) {
+    return {
+      state: "partial",
+      caption:
+        gaQty > EPS
+          ? `Tiba ${qtyOf(ctx, gaQty)} sesuai, sisanya diretur ke vendor`
+          : "Barang diretur ke vendor",
+      owner: "Vendor & GA",
+      events,
+    };
   }
   if (rank >= 3) return { state: "done", caption: "Sudah tiba di GA", events };
   if (gaQty > EPS && gaQty < qty - EPS) {

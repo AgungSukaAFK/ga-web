@@ -190,6 +190,12 @@ export const PrintablePO = ({
       </td>
       <td className="py-3 px-2 text-left align-top font-medium text-gray-900 break-words whitespace-normal">
         {item.name}
+        {item.return_substitute_of && (
+          <span className="block text-[10px] font-normal italic text-gray-500">
+            Pengganti untuk {item.return_substitute_of.name} (retur{" "}
+            {item.return_substitute_of.kode_retur})
+          </span>
+        )}
       </td>
       <td className="py-3 px-2 text-left align-top font-mono text-[10px] text-gray-600 break-all">
         {item.part_number}

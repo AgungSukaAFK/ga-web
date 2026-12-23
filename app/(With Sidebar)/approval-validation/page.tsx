@@ -34,6 +34,11 @@ import {
   PriorityBadge,
   type ApprovalDetailTarget,
 } from "./ApprovalDetailDialog";
+import {
+  fetchPendingLossApprovals,
+  returnLink,
+} from "@/services/poReturnService";
+import { PO_RETURN_REASON_LABELS } from "@/lib/poReturn";
 
 // Baris tabel bisa diklik (atau Enter/Spasi) untuk membuka ringkasan.
 const rowProps = (open: () => void) => ({
@@ -78,6 +83,10 @@ function ApprovalValidationContent() {
     []
   ); // <-- State baru
   const [gaReceivePOs, setGaReceivePOs] = useState<PurchaseOrder[]>([]);
+  // Pengajuan kerugian retur PO yang menunggu user ini (approver PO / admin).
+  const [pendingLosses, setPendingLosses] = useState<
+    Awaited<ReturnType<typeof fetchPendingLossApprovals>>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<ApprovalDetailTarget | null>(null);
 
@@ -108,6 +117,9 @@ function ApprovalValidationContent() {
           ]);
           setPendingApprovalMRs(myMrApprovals);
           setPendingApprovalPOs(myPoApprovals);
+          setPendingLosses(
+            await fetchPendingLossApprovals(user.id, profile?.role === "admin"),
+          );
 
           // 2. Fetch data tambahan KHUSUS jika user adalah General Affair (atau
           // setara), atau admin IT (setara superadmin)
@@ -519,6 +531,86 @@ function ApprovalValidationContent() {
           </Table>
         </div>
       </Content>
+
+      {pendingLosses.length > 0 && (
+        <Content
+          id="kerugian-retur"
+          title="Persetujuan Kerugian Retur"
+          description="Barang retur yang tidak tergantikan dan uangnya tidak kembali - kerugiannya akan memotong budget cost center setelah semua approver PO dan admin menyetujui."
+          className="col-span-12 scroll-mt-24"
+        >
+          <div className="rounded-md border overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Kode Retur</TableHead>
+                  <TableHead>PO / MR</TableHead>
+                  <TableHead>Barang</TableHead>
+                  <TableHead>Cost Center</TableHead>
+                  <TableHead className="text-right">Nilai Kerugian</TableHead>
+                  <TableHead>Diajukan</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pendingLosses.map((req) => {
+                  const ret = req.po_returns;
+                  const href = ret ? returnLink(ret.po_id, ret.id) : "#";
+                  const myStep = (req.approvals || []).find(
+                    (s) =>
+                      s.type !== "Admin" &&
+                      s.userid === userProfile?.id &&
+                      s.status === "pending",
+                  );
+                  return (
+                    <TableRow key={`loss-${req.id}`}>
+                      <TableCell className="font-mono text-xs">
+                        {ret?.kode_retur || "-"}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">
+                          {ret?.purchase_orders?.kode_po || "-"}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {ret?.material_requests?.kode_mr || "Tanpa MR"}
+                        </div>
+                      </TableCell>
+                      <TableCell className="max-w-xs">
+                        <div className="truncate">{ret?.part_name || "-"}</div>
+                        {ret && (
+                          <div className="text-xs text-muted-foreground">
+                            {PO_RETURN_REASON_LABELS[ret.reason] || ret.reason}
+                            {ret.vendor_name ? ` · ${ret.vendor_name}` : ""}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {req.cost_centers?.name || `#${req.cost_center_id}`}
+                      </TableCell>
+                      <TableCell className="text-right font-medium text-red-600">
+                        {formatCurrency(Number(req.amount))}
+                      </TableCell>
+                      <TableCell>
+                        <div>{req.created_by_name || "-"}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {formatDateFriendly(req.created_at)}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={href}>
+                            {myStep ? "Tinjau Kerugian" : "Tinjau (Final Admin)"}
+                          </Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </Content>
+      )}
 
       <ApprovalDetailDialog
         target={detail}
