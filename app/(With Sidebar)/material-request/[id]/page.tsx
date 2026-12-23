@@ -2229,7 +2229,7 @@ function DetailMRPageContent({ params }: { params: { id: string } }) {
             id={MR_EDIT_TARGETS.items}
             title="Daftar Barang (Item Request)"
             cardAction={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {isOwner && !isEditing && confirmableStates.length > 1 && (
                   <Button
                     variant="outline"

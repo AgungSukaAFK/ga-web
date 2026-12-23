@@ -2,7 +2,7 @@
 
 "use client";
 
-import { use, useEffect, useRef, useState, Suspense } from "react";
+import { Fragment, use, useEffect, useRef, useState, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { uploadAttachmentDirect } from "@/lib/uploadDirect";
@@ -2325,9 +2325,23 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
         <div className="col-span-12 grid grid-cols-12 gap-6">
           <div className="col-span-12">
             <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-3xl font-bold">{po.kode_po}</h1>
+                  {/* <wbr> setelah tiap "/" - kalau kode PO harus turun baris
+                      (HP sempit), patahnya di garis miring, bukan di tengah
+                      nomor. Teks yang di-copy tetap utuh. */}
+                  <h1 className="min-w-0 text-3xl font-bold [overflow-wrap:anywhere]">
+                    {po.kode_po.split("/").map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && (
+                          <>
+                            /<wbr />
+                          </>
+                        )}
+                        {part}
+                      </Fragment>
+                    ))}
+                  </h1>
                   <CopyTextButton
                     text={po.kode_po}
                     label="Salin kode PO"
@@ -2351,7 +2365,9 @@ function DetailPOPageContent({ params }: { params: { id: string } }) {
                   </span>
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              {/* flex-wrap: tombol bisa banyak (GA/admin) - turun baris,
+                  jangan tembus keluar card. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
