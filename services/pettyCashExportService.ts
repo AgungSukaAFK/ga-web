@@ -13,6 +13,7 @@
 // Pengajuan di sheet Pengajuan/Ringkasan. Satu query nested (sama pola dgn
 // fetchMyPengajuanWithChain), diambil bertahap lewat fetchAllRows.
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { pcStatusLabel } from "@/type/enum";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAllRows, exportStyledExcelWorkbook, StyledSheet } from "@/lib/excel-export";
@@ -280,7 +281,7 @@ const buildRingkasan = (chain: PettyCashPengajuanWithChain[]) =>
       Company: pj.company_code,
       Departemen: pj.department,
       Site: pj.site || "-",
-      Budget: pj.petty_cash_budget?.name || "-",
+      Budget: getPcBudgetName(pj) || "-",
       Eskalasi: yesNo(pj.is_eskalasi),
       "Status Pengajuan": pcStatusLabel(pj.status),
       "Status Utama": computePcOverallStatus(pj).label,
@@ -314,7 +315,7 @@ const buildPengajuan = (chain: PettyCashPengajuanWithChain[]) =>
         Company: pj.company_code,
         Departemen: pj.department,
         Site: pj.site || "-",
-        Budget: pj.petty_cash_budget?.name || "-",
+        Budget: getPcBudgetName(pj) || "-",
         Eskalasi: yesNo(pj.is_eskalasi),
         Status: pcStatusLabel(pj.status),
         "Progres Approval": approvalProgress(pj.approvals),
@@ -348,7 +349,7 @@ const buildVoucher = (rows: VoucherRow[]) =>
         Company: v.company_code,
         Departemen: v.department,
         Site: v.site || "-",
-        Budget: v.petty_cash_budget?.name || "-",
+        Budget: getPcBudgetName(v) || "-",
         Eskalasi: yesNo(pj.is_eskalasi),
         Status: pcStatusLabel(v.status),
         "Progres Approval": approvalProgress(v.approvals),

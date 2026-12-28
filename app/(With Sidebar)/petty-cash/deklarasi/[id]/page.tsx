@@ -15,6 +15,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -334,7 +335,7 @@ function DeklarasiDetailContent({ id }: { id: string }) {
             department={doc.department}
             companyCode={doc.company_code}
             site={doc.site}
-            budgetName={doc.petty_cash_voucher?.petty_cash_budget?.name}
+            budgetName={getPcBudgetName(doc.petty_cash_voucher)}
             budgetRemaining={
               doc.petty_cash_voucher?.petty_cash_budget?.current_budget
             }

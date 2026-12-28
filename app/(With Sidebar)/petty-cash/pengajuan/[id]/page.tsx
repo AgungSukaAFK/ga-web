@@ -23,6 +23,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -375,7 +376,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
             department={doc.department}
             companyCode={doc.company_code}
             site={doc.site}
-            budgetName={doc.petty_cash_budget?.name}
+            budgetName={getPcBudgetName(doc)}
             budgetRemaining={doc.petty_cash_budget?.current_budget}
             budgetCheckAmount={pcBudgetCheckAmount("pengajuan", doc)}
             penggunaBudgetName={doc.pengguna_budget_nama}
@@ -432,7 +433,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
           site={doc.site}
           neededDate={doc.needed_date}
           weekOfMonth={doc.week_of_month}
-          budgetName={doc.petty_cash_budget?.name}
+          budgetName={getPcBudgetName(doc)}
           penggunaBudget={{
             name: doc.pengguna_budget_nama,
             subtitle: doc.pengguna_budget_department,

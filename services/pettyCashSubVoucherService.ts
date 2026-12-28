@@ -46,7 +46,7 @@ import {
 const supabase = createClient();
 
 export const SUB_VOUCHER_WITH_VOUCHER = `
-  *, petty_cash_voucher(kode_voucher, total_amount, items, company_code,
+  *, petty_cash_voucher(kode_voucher, total_amount, items, company_code, budget_name_snapshot,
     department, week_of_month, site, approvals, pengajuan_id,
     payment_method, bank_name, bank_account_number, bank_account_holder_name,
     petty_cash_pengajuan(kode_pengajuan, pengguna_budget_nama, pengguna_budget_department, is_eskalasi),

@@ -18,6 +18,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1436,7 +1437,7 @@ export default function PengajuanSayaClient() {
                       department={selectedPengajuan.department}
                       companyCode={selectedPengajuan.company_code}
                       site={selectedPengajuan.site}
-                      budgetName={selectedPengajuan.petty_cash_budget?.name}
+                      budgetName={getPcBudgetName(selectedPengajuan)}
                       budgetRemaining={selectedPengajuan.petty_cash_budget?.current_budget}
                       budgetCheckAmount={pcBudgetCheckAmount("pengajuan", selectedPengajuan)}
                       penggunaBudgetName={selectedPengajuan.pengguna_budget_nama}
@@ -1492,7 +1493,7 @@ export default function PengajuanSayaClient() {
                         department={selectedVoucher.department}
                         companyCode={selectedVoucher.company_code}
                         site={selectedVoucher.site}
-                        budgetName={selectedVoucher.petty_cash_budget?.name}
+                        budgetName={getPcBudgetName(selectedVoucher)}
                         budgetRemaining={selectedVoucher.petty_cash_budget?.current_budget}
                         budgetCheckAmount={pcBudgetCheckAmount("voucher", selectedVoucher)}
                         budgetCheckLabel={selectedVoucher.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"}

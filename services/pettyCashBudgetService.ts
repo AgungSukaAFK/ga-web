@@ -320,3 +320,26 @@ export const setBudgetActiveStatus = async (
       : "Budget dinonaktifkan oleh GA/Admin",
   });
 };
+
+/**
+ * Hapus PERMANEN budget (admin only) lewat RPC admin_delete_petty_cash_budget
+ * (0035_petty_cash_budget_delete.sql). Ditolak selama budget masih dipakai
+ * Pengajuan/Voucher yang belum selesai. Dokumen lama tetap menyimpan nama
+ * budget di `budget_name_snapshot`; riwayat mutasi budget ikut terhapus,
+ * jejaknya tercatat di petty_cash_admin_audit_log.
+ */
+export const deleteBudget = async (
+  budgetId: number,
+  reason: string,
+): Promise<{
+  pengajuan_terdampak: number;
+  voucher_terdampak: number;
+  riwayat_terhapus: number;
+}> => {
+  const { data, error } = await supabase.rpc("admin_delete_petty_cash_budget", {
+    p_id: budgetId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+};

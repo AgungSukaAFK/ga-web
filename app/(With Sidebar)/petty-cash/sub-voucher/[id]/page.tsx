@@ -18,6 +18,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -300,7 +301,7 @@ function SubVoucherDetailContent({ id }: { id: string }) {
             department={voucher?.department || "-"}
             companyCode={voucher?.company_code || "-"}
             site={voucher?.site}
-            budgetName={voucher?.petty_cash_budget?.name}
+            budgetName={getPcBudgetName(voucher)}
             budgetRemaining={voucher?.petty_cash_budget?.current_budget}
             penggunaBudgetName={voucher?.petty_cash_pengajuan?.pengguna_budget_nama}
             weekOfMonth={voucher?.week_of_month}
@@ -470,7 +471,7 @@ function SubVoucherDetailContent({ id }: { id: string }) {
           department={voucher?.department || "-"}
           site={voucher?.site}
           showNeededDate={false}
-          budgetName={voucher?.petty_cash_budget?.name}
+          budgetName={getPcBudgetName(voucher)}
           references={[
             { label: "Ref. Voucher", value: voucher?.kode_voucher },
             {

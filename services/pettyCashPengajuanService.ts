@@ -501,7 +501,7 @@ export const fetchPengajuanById = async (
     .select(
       `*, users_with_profiles:profiles!user_id(nama, email), petty_cash_budget(name, current_budget),
        petty_cash_pembatalan(*, processed_by_profile:profiles!processed_by(nama)),
-       petty_cash_voucher(id, kode_voucher, status, created_at, total_amount,
+       petty_cash_voucher(id, kode_voucher, status, created_at, total_amount, budget_name_snapshot,
          petty_cash_budget(name, current_budget),
          petty_cash_sub_voucher(id, kode_sub_voucher, amount, status, created_at))`,
     )

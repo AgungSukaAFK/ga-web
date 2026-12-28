@@ -68,7 +68,9 @@ import {
   updateBudgetAmount,
   updateBudgetScope,
   setBudgetActiveStatus,
+  deleteBudget,
 } from "@/services/pettyCashBudgetService";
+import { PcAdminDeleteDialog } from "@/components/petty-cash/PcAdminDeleteDialog";
 import {
   Loader2,
   Plus,
@@ -76,6 +78,7 @@ import {
   History,
   Power,
   PowerOff,
+  Trash2,
 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { pushQueryUrl } from "@/lib/query-url";
@@ -499,6 +502,9 @@ export function PettyCashBudgetingClientContent() {
     null,
   );
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PettyCashBudget | null>(
+    null,
+  );
 
   const createQueryString = useCallback(
     (paramsToUpdate: Record<string, string | number | undefined>) => {
@@ -627,6 +633,22 @@ export function PettyCashBudgetingClientContent() {
     } finally {
       setTogglingId(null);
     }
+  };
+
+  // Hapus permanen (admin only) - pengecekan dokumen aktif, snapshot nama
+  // budget ke dokumen & audit log semuanya di RPC
+  // admin_delete_petty_cash_budget (0035_petty_cash_budget_delete.sql).
+  // Error dilempar ke PcAdminDeleteDialog (toast, dialog tetap terbuka).
+  const isAdmin = adminProfile?.role === "admin";
+  const handleDelete = async (b: PettyCashBudget, reason: string) => {
+    const res = await deleteBudget(b.id, reason);
+    const docCount = res.pengajuan_terdampak + res.voucher_terdampak;
+    toast.success(`Budget "${b.name}" dihapus permanen.`, {
+      description: docCount
+        ? `${res.pengajuan_terdampak} Pengajuan & ${res.voucher_terdampak} Voucher tetap menyimpan nama budget ini.`
+        : undefined,
+    });
+    loadData();
   };
 
   // --- Chip filter aktif ---
@@ -840,6 +862,14 @@ export function PettyCashBudgetingClientContent() {
                           )}
                           {isInactive ? "Aktifkan" : "Nonaktifkan"}
                         </DropdownMenuItem>
+                        {isAdmin && (
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onSelect={() => setDeleteTarget(item)}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" /> Hapus Permanen
+                          </DropdownMenuItem>
+                        )}
                       </RowActionsMenu>
                     </TableCell>
                   </TableRow>
@@ -883,6 +913,17 @@ export function PettyCashBudgetingClientContent() {
         onSave={() => loadData()}
         adminUser={authUser}
         budget={selectedBudget}
+      />
+
+      <PcAdminDeleteDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        docLabel="Budget"
+        kode={deleteTarget?.name ?? ""}
+        impactWarning={'Budget & SELURUH riwayat mutasinya (top-up, potongan tarikan, penyesuaian) akan dihapus permanen. Pengajuan/Voucher yang pernah memakai budget ini tetap menyimpan namanya (ditandai "dihapus"). Penghapusan ditolak selama masih ada Pengajuan/Voucher yang belum selesai memakai budget ini - nonaktifkan saja kalau cuma ingin berhenti dipakai.'}
+        onConfirm={(reason) =>
+          deleteTarget ? handleDelete(deleteTarget, reason) : Promise.resolve()
+        }
       />
 
       <HistoryDialog

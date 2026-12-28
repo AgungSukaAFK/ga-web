@@ -29,6 +29,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Content } from "@/components/content";
@@ -1073,7 +1074,7 @@ export default function ApprovalPettyCashClient() {
               department={selectedPengajuan.department}
               companyCode={selectedPengajuan.company_code}
               site={selectedPengajuan.site}
-              budgetName={selectedPengajuan.petty_cash_budget?.name}
+              budgetName={getPcBudgetName(selectedPengajuan)}
               budgetRemaining={
                 selectedPengajuan.petty_cash_budget?.current_budget
               }
@@ -1172,7 +1173,7 @@ export default function ApprovalPettyCashClient() {
               department={selectedVoucher.department}
               companyCode={selectedVoucher.company_code}
               site={selectedVoucher.site}
-              budgetName={selectedVoucher.petty_cash_budget?.name}
+              budgetName={getPcBudgetName(selectedVoucher)}
               budgetRemaining={
                 selectedVoucher.petty_cash_budget?.current_budget
               }
@@ -1266,7 +1267,7 @@ export default function ApprovalPettyCashClient() {
               companyCode={selectedDeklarasi.company_code}
               site={selectedDeklarasi.site}
               budgetName={
-                selectedDeklarasi.petty_cash_voucher?.petty_cash_budget?.name
+                getPcBudgetName(selectedDeklarasi.petty_cash_voucher)
               }
               budgetRemaining={
                 selectedDeklarasi.petty_cash_voucher?.petty_cash_budget

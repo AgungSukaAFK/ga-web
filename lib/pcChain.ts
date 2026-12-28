@@ -10,6 +10,7 @@
 // mana-mana.
 
 import { sumMoney } from "@/lib/money";
+import { getPcBudgetName } from "@/lib/pcBudget";
 
 type ChainDocLike = {
   id: number;
@@ -183,6 +184,7 @@ export const buildPcPenarikanSummary = (pengajuan: {
   kode_pengajuan: string;
   total_amount: number;
   petty_cash_budget?: { name: string; current_budget: number } | null;
+  budget_name_snapshot?: string | null;
   petty_cash_voucher?:
     | {
         id: number;
@@ -191,6 +193,7 @@ export const buildPcPenarikanSummary = (pengajuan: {
         created_at?: string | Date;
         total_amount?: number;
         petty_cash_budget?: { name: string; current_budget: number } | null;
+        budget_name_snapshot?: string | null;
         petty_cash_sub_voucher?:
           | {
               id: number;
@@ -225,7 +228,7 @@ export const buildPcPenarikanSummary = (pengajuan: {
     totalDitarik,
     sisaSaldo: sumMoney([nilai, -totalDitarik]),
     penarikan,
-    budgetName: budget?.name ?? null,
+    budgetName: getPcBudgetName(voucher) ?? getPcBudgetName(pengajuan),
     budgetRemaining: budget ? Number(budget.current_budget) : null,
   };
 };

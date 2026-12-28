@@ -34,6 +34,7 @@
 
 "use client";
 
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { useEffect, useState } from "react";
 import { Content } from "@/components/content";
 import {
@@ -208,16 +209,18 @@ const getNeededDate = (stage: StageKey, row: AnyDoc) =>
 // Budget yang menanggung dokumen ini - Pengajuan/Voucher punya budget_id
 // sendiri (join langsung), Sub-Voucher/Deklarasi tidak (budget-nya ikut
 // Voucher asalnya, nested).
+// Budget bisa sudah dihapus admin - nama tetap dari budget_name_snapshot
+// (lihat getPcBudgetName, lib/pcBudget.ts).
+const getBudgetDoc = (stage: StageKey, row: AnyDoc) => {
+  if (stage === "deklarasi") return (row as PettyCashDeklarasi).petty_cash_voucher;
+  if (stage === "sub_voucher") return (row as PettyCashSubVoucher).petty_cash_voucher;
+  return row as PettyCashPengajuan | PettyCashVoucher;
+};
 const getBudget = (
   stage: StageKey,
   row: AnyDoc,
-): { name: string; current_budget: number } | null | undefined => {
-  if (stage === "deklarasi")
-    return (row as PettyCashDeklarasi).petty_cash_voucher?.petty_cash_budget;
-  if (stage === "sub_voucher")
-    return (row as PettyCashSubVoucher).petty_cash_voucher?.petty_cash_budget;
-  return (row as PettyCashPengajuan | PettyCashVoucher).petty_cash_budget;
-};
+): { name: string; current_budget: number } | null | undefined =>
+  getBudgetDoc(stage, row)?.petty_cash_budget;
 
 // Kode dokumen asal (rantai Pengajuan -> Voucher -> Sub-Voucher ->
 // Deklarasi) - dipakai nunjukin konteks di dialog detail.
@@ -781,7 +784,7 @@ export default function PettyCashManagementClient() {
                 department={getDepartment(stage, selected)}
                 companyCode={getCompanyCode(stage, selected)}
                 site={(selected as any).site}
-                budgetName={getBudget(stage, selected)?.name}
+                budgetName={getPcBudgetName(getBudgetDoc(stage, selected))}
                 budgetRemaining={getBudget(stage, selected)?.current_budget}
                 budgetCheckAmount={
                   stage === "pengajuan" || stage === "voucher"

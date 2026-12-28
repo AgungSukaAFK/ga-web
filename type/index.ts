@@ -1281,6 +1281,8 @@ export interface PettyCashPengajuan {
   // memblokir pas pembuatan sub-voucher, lihat komentar
   // PettyCashSubVoucher di bawah).
   budget_id: number | null;
+  // Nama budget saat budget-nya dihapus admin (0035) - tampilkan lewat getPcBudgetName (lib/pcBudget.ts).
+  budget_name_snapshot?: string | null;
   // "Pengguna Budget" - orang yang memakai dana ini, defaultnya requester
   // sendiri tapi bisa diganti requester saat Input Pengajuan. TIDAK ikut
   // approval, cuma informasi (di detail & blok info hasil cetak, tanpa tanda tangan).
@@ -1334,6 +1336,7 @@ export interface PettyCashPengajuan {
         created_at?: string | Date;
         total_amount?: number;
         petty_cash_budget?: { name: string; current_budget: number } | null;
+        budget_name_snapshot?: string | null;
         petty_cash_sub_voucher?:
           | Pick<
               PettyCashSubVoucher,
@@ -1388,6 +1391,8 @@ export interface PettyCashVoucher extends PcPaymentInfo {
   // Disalin dari budget_id Pengajuan asalnya saat Voucher dibuat (lihat
   // createVoucherFromPengajuan) - sama pola dengan company_code/department.
   budget_id: number | null;
+  // Lihat budget_name_snapshot di PettyCashPengajuan.
+  budget_name_snapshot?: string | null;
   notes: string | null;
   items: PettyCashPengajuanItem[];
   total_amount: number;
@@ -1505,6 +1510,7 @@ export interface PettyCashSubVoucher extends PcPaymentInfo {
     approvals?: PettyCashPengajuanApprover[] | null;
     petty_cash_pengajuan?: PcPengajuanRef | null;
     petty_cash_budget?: { name: string; current_budget: number } | null;
+    budget_name_snapshot?: string | null;
   } & Partial<PcPaymentInfo>) | null;
   users_with_profiles?: { nama: string; email?: string } | null;
   paid_by_profile?: { nama: string } | null;
@@ -1771,6 +1777,7 @@ export interface PettyCashDeklarasi {
     pengajuan_id?: number;
     petty_cash_pengajuan?: PcPengajuanRef | null;
     petty_cash_budget?: { name: string; current_budget: number } | null;
+    budget_name_snapshot?: string | null;
   } | null;
   petty_cash_sub_voucher?: { kode_sub_voucher: string; amount: number } | null;
 }
