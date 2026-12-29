@@ -23,7 +23,12 @@ import {
   PcEditAndApproveDialog,
   PcEditAndApproveEdits,
 } from "@/components/petty-cash/PcEditAndApproveDialog";
-import { Attachment, PcPaymentInfo, PettyCashPengajuanItem } from "@/type";
+import {
+  Attachment,
+  PcBudgetAllocation,
+  PcPaymentInfo,
+  PettyCashPengajuanItem,
+} from "@/type";
 import { CheckCircle2, Loader2, PencilLine, XCircle } from "lucide-react";
 
 interface PcApprovalActionsProps {
@@ -31,7 +36,7 @@ interface PcApprovalActionsProps {
   kode: string;
   companyCode: string;
   showNeededDate?: boolean;
-  // true HANYA utk docLabel "Pengajuan" - lihat komentar showBudget di
+  // true utk Pengajuan & Voucher - lihat komentar showBudget di
   // PcEditAndApproveDialog.tsx.
   showBudget?: boolean;
   // Diisi HANYA utk docLabel "Voucher" - lihat paymentVoucherId di
@@ -44,6 +49,7 @@ interface PcApprovalActionsProps {
     items: PettyCashPengajuanItem[];
     attachments: Attachment[];
     budget_id?: number | null;
+    budget_allocations?: PcBudgetAllocation[] | null;
     payment?: PcPaymentInfo;
   };
   processing: boolean;

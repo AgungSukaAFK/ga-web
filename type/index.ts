@@ -1195,6 +1195,14 @@ export interface PettyCashPengajuanTemplate {
 // sebelum diedit, jadi revisions[0] selalu representasi versi asli dokumen
 // kalau belum pernah direvisi sama sekali. `needed_date`/`week_of_month`
 // cuma relevan utk Pengajuan & Voucher (Deklarasi tidak punya needed_date).
+// Jatah satu budget di dokumen yang ditanggung >1 budget (kolom
+// budget_allocations, 0036_petty_cash_multi_budget.sql). `name` = snapshot.
+export interface PcBudgetAllocation {
+  budget_id: number;
+  name: string;
+  amount: number;
+}
+
 export interface PcDocumentRevision {
   revised_by: string;
   revised_by_name: string;
@@ -1207,6 +1215,8 @@ export interface PcDocumentRevision {
     attachments: Attachment[];
     // Cuma ada di revisi Voucher dari sesudah fitur metode pencairan.
     payment?: PcPaymentInfo;
+    // Nama budget (+ nominal kalau >1) sebelum diedit - revisi sejak 0036.
+    budget?: string | null;
   };
 }
 
@@ -1281,6 +1291,8 @@ export interface PettyCashPengajuan {
   // memblokir pas pembuatan sub-voucher, lihat komentar
   // PettyCashSubVoucher di bawah).
   budget_id: number | null;
+  // Pembagian ke >1 budget, null = cuma budget_id - lihat lib/pcBudget.ts.
+  budget_allocations?: PcBudgetAllocation[] | null;
   // Nama budget saat budget-nya dihapus admin (0035) - tampilkan lewat getPcBudgetName (lib/pcBudget.ts).
   budget_name_snapshot?: string | null;
   // "Pengguna Budget" - orang yang memakai dana ini, defaultnya requester
@@ -1335,8 +1347,10 @@ export interface PettyCashPengajuan {
         status?: string;
         created_at?: string | Date;
         total_amount?: number;
+        budget_id?: number | null;
         petty_cash_budget?: { name: string; current_budget: number } | null;
         budget_name_snapshot?: string | null;
+        budget_allocations?: PcBudgetAllocation[] | null;
         petty_cash_sub_voucher?:
           | Pick<
               PettyCashSubVoucher,
@@ -1391,7 +1405,8 @@ export interface PettyCashVoucher extends PcPaymentInfo {
   // Disalin dari budget_id Pengajuan asalnya saat Voucher dibuat (lihat
   // createVoucherFromPengajuan) - sama pola dengan company_code/department.
   budget_id: number | null;
-  // Lihat budget_name_snapshot di PettyCashPengajuan.
+  // Lihat budget_allocations & budget_name_snapshot di PettyCashPengajuan.
+  budget_allocations?: PcBudgetAllocation[] | null;
   budget_name_snapshot?: string | null;
   notes: string | null;
   items: PettyCashPengajuanItem[];
@@ -1511,6 +1526,7 @@ export interface PettyCashSubVoucher extends PcPaymentInfo {
     petty_cash_pengajuan?: PcPengajuanRef | null;
     petty_cash_budget?: { name: string; current_budget: number } | null;
     budget_name_snapshot?: string | null;
+    budget_allocations?: PcBudgetAllocation[] | null;
   } & Partial<PcPaymentInfo>) | null;
   users_with_profiles?: { nama: string; email?: string } | null;
   paid_by_profile?: { nama: string } | null;
@@ -1544,7 +1560,19 @@ export interface PettyCashSubVoucher extends PcPaymentInfo {
 // Budget baru bertambah setelah Finance approver mengkonfirmasi
 // (confirm_petty_cash_pengembalian). Tidak ikut syarat Voucher "Selesai".
 // ==========================================
+// Budget asal sebuah tarikan & dana yang masih bisa kembali ke sana (RPC
+// pc_sub_voucher_budget_sources, 0036_petty_cash_multi_budget.sql).
+export interface PcBudgetSource {
+  sub_voucher_id: number;
+  budget_id: number;
+  name: string;
+  company_code: string | null;
+  net: number;
+}
+
 export interface PettyCashPengembalian {
+  // Diisi fetchPengembalianQueue. >1 = yang konfirmasi memilih tujuannya.
+  budget_sources?: PcBudgetSource[];
   id: number;
   kode_pengembalian: string;
   sub_voucher_id: number;
@@ -1778,6 +1806,7 @@ export interface PettyCashDeklarasi {
     petty_cash_pengajuan?: PcPengajuanRef | null;
     petty_cash_budget?: { name: string; current_budget: number } | null;
     budget_name_snapshot?: string | null;
+    budget_allocations?: PcBudgetAllocation[] | null;
   } | null;
   petty_cash_sub_voucher?: { kode_sub_voucher: string; amount: number } | null;
 }

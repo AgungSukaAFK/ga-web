@@ -57,6 +57,13 @@ import {
   notifyOnPcSubmitted,
 } from "@/lib/notifications/client";
 
+import {
+  getPcBudgetName,
+  PcBudgetRow,
+  toPcBudgetColumns,
+  validatePcBudgetRows,
+} from "@/lib/pcBudget";
+
 const supabase = createClient();
 
 const toRoman = (num: number): string => {
@@ -336,6 +343,8 @@ export const createVoucherFromPengajuan = async (
       user_id: userId,
       company_code: pengajuan.company_code,
       department: pengajuan.department,
+      // budget_allocations ikut disalin dari Pengajuan oleh trigger DB
+      // (sync_petty_cash_budget_allocations, 0036).
       budget_id: pengajuan.budget_id,
       needed_date: pengajuan.needed_date,
       week_of_month: pengajuan.week_of_month,
@@ -517,6 +526,8 @@ export interface EditVoucherEdits {
   attachments: Attachment[];
   // undefined = metode pencairan tidak diubah.
   payment?: PcPaymentInfo;
+  // undefined = budget tidak diubah. Lihat EditPengajuanEdits.budgets.
+  budgets?: PcBudgetRow[];
 }
 
 /**
@@ -542,6 +553,9 @@ export const editAndApproveVoucherStep = async (
     | "bank_name"
     | "bank_account_number"
     | "bank_account_holder_name"
+    | "budget_allocations"
+    | "budget_name_snapshot"
+    | "petty_cash_budget"
   >,
   userId: string,
   userName: string,
@@ -549,7 +563,11 @@ export const editAndApproveVoucherStep = async (
 ): Promise<void> => {
   const me = await getPcApproverIdentity(userId);
   const result = buildEditAndApproveUpdate(
-    { ...voucher, payment: pickPcPayment(voucher) },
+    {
+      ...voucher,
+      payment: pickPcPayment(voucher),
+      budget: getPcBudgetName(voucher),
+    },
     me,
     userName,
   );
@@ -561,6 +579,10 @@ export const editAndApproveVoucherStep = async (
   }
 
   const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
+  if (edits.budgets) {
+    const budgetError = validatePcBudgetRows(edits.budgets, totalAmount);
+    if (budgetError) throw new Error(budgetError);
+  }
 
   const { data: updated, error } = await supabase
     .from("petty_cash_voucher")
@@ -575,6 +597,7 @@ export const editAndApproveVoucherStep = async (
       attachments: edits.attachments,
       total_amount: totalAmount,
       ...(edits.payment ? normalizePcPayment(edits.payment) : {}),
+      ...(edits.budgets ? toPcBudgetColumns(edits.budgets) : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", voucher.id)

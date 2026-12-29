@@ -350,6 +350,13 @@ export function AdminDocumentActionsMenu({
     paidPos.every((p) => refundNotes[p.id]?.trim()) &&
     (action !== "change_po_creator" || !!preview.commit.creator);
 
+  // Dokumen sudah diubah dari tab / admin lain - muat ulang supaya menu
+  // menampilkan aksi yang sesuai (mis. Buka Kembali).
+  const handleReload = async () => {
+    close();
+    await onDone();
+  };
+
   const handleRun = async () => {
     if (!preview || !actor || !action) return;
     setRunning(true);
@@ -553,6 +560,14 @@ export function AdminDocumentActionsMenu({
                         <li key={b}>{b}</li>
                       ))}
                     </ul>
+                    {preview.stale && (
+                      <p className="mt-2">
+                        Status yang tampil di halaman ini belum yang terbaru. Muat ulang data
+                        untuk melihat aksi yang tersedia.
+                        {hasUnsavedChanges &&
+                          " Perubahan di form yang belum disimpan akan hilang."}
+                      </p>
+                    )}
                   </AlertDescription>
                 </Alert>
               )}
@@ -634,6 +649,12 @@ export function AdminDocumentActionsMenu({
             <Button variant="outline" onClick={close} disabled={running}>
               Tutup
             </Button>
+            {preview?.stale && (
+              <Button onClick={handleReload}>
+                <RotateCcw className="mr-2 h-4 w-4" />
+                Muat Ulang Data
+              </Button>
+            )}
             {preview && preview.blockers.length === 0 && copy && (
               <Button
                 variant={action && DESTRUCTIVE_ACTIONS.includes(action) ? "destructive" : "default"}

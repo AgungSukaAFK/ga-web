@@ -38,6 +38,8 @@ import { stringifyRichContent } from "@/lib/rich-content";
 import { cn, formatCurrency } from "@/lib/utils";
 import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
+import { getPcBudgetSplit } from "@/lib/pcBudget";
+import { fetchVoucherBudgetStatus } from "@/services/pettyCashBudgetService";
 import { PettyCashVoucher } from "@/type";
 import {
   createSubVoucher,
@@ -206,7 +208,37 @@ export function PcTarikDanaDialog({
   const remainingVoucher = voucher
     ? sumMoney([voucher.total_amount, -drawnOf(voucher)])
     : 0;
-  const remainingBudget = voucher?.petty_cash_budget?.current_budget ?? null;
+  // Multi budget: yang bisa ditarik = jumlah min(sisa jatah, saldo) tiap budget.
+  const splitVoucherId = getPcBudgetSplit(voucher) ? voucher!.id : null;
+  const [splitAvailable, setSplitAvailable] = useState<number | null>(null);
+  useEffect(() => {
+    setSplitAvailable(null);
+    if (!splitVoucherId) return;
+    let active = true;
+    fetchVoucherBudgetStatus(splitVoucherId)
+      .then((rows) => {
+        if (!active) return;
+        setSplitAvailable(
+          sumMoney(
+            rows.map((r) =>
+              Math.max(
+                0,
+                Math.min(sumMoney([r.allocated, -r.used]), r.current_budget),
+              ),
+            ),
+          ),
+        );
+      })
+      // Gagal dimuat: batasnya tetap dicek server saat Tarik Dana.
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [splitVoucherId]);
+  const remainingBudget = splitVoucherId
+    ? splitAvailable
+    : (voucher?.petty_cash_budget?.current_budget ?? null);
+  const budgetLabel = splitVoucherId ? "budget yang ditetapkan" : "budget departemen";
 
   const selectedRows = rows.filter((row) => row.checked && Number(row.qty) > 0);
   // Sama persis dgn hitungan server (0027: round(qty × unit_price, 3) per baris).
@@ -229,7 +261,7 @@ export function PcTarikDanaDialog({
     }
     if (overBudget) {
       return toast.error(
-        `Total tarikan melebihi sisa budget departemen (${formatCurrency(
+        `Total tarikan melebihi sisa ${budgetLabel} (${formatCurrency(
           remainingBudget ?? 0,
         )}). Kurangi qty/barang yang dipilih.`,
       );
@@ -286,7 +318,7 @@ export function PcTarikDanaDialog({
             />
             {remainingBudget != null && (
               <SummaryStat
-                label="Sisa budget departemen"
+                label={`Sisa ${budgetLabel}`}
                 value={formatCurrency(remainingBudget)}
                 tone={overBudget ? "warn" : undefined}
               />
@@ -477,7 +509,7 @@ export function PcTarikDanaDialog({
             {overBudget && (
               <p className="flex items-center gap-1 text-xs text-destructive">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
-                Melebihi sisa budget departemen.
+                Melebihi sisa {budgetLabel}.
               </p>
             )}
           </div>

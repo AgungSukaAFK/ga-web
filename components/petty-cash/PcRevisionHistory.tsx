@@ -48,6 +48,7 @@ interface VersionSnapshot {
   attachments: Attachment[];
   // Metode pencairan - cuma Voucher (lihat PcDocumentRevision.snapshot.payment).
   payment?: Partial<PcPaymentInfo> | null;
+  budget?: string | null;
 }
 
 interface PcRevisionHistoryProps {
@@ -149,6 +150,12 @@ export function PcRevisionHistory({
                       </p>
                     </div>
                   )}
+                {viewing.snapshot.budget && (
+                  <div className="col-span-2">
+                    <p className="text-xs text-muted-foreground">Budget</p>
+                    <p className="font-medium">{viewing.snapshot.budget}</p>
+                  </div>
+                )}
                 {viewing.snapshot.payment && (
                   <div className="col-span-2">
                     <p className="text-xs text-muted-foreground">

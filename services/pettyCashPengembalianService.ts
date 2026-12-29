@@ -13,7 +13,13 @@
 // tampilan.
 
 import { createClient } from "@/lib/supabase/client";
-import { Attachment, PettyCashPengembalian, PettyCashSubVoucher } from "@/type";
+import {
+  Attachment,
+  PcBudgetSource,
+  PettyCashPengembalian,
+  PettyCashSubVoucher,
+} from "@/type";
+import { isGADepartment, isPcFinanceApprover } from "@/lib/constants/departments";
 import { computeSisaPengembalian, toEmbedArray } from "@/lib/pcChain";
 import {
   notifyFinanceOnPcReturnSubmitted,
@@ -84,13 +90,21 @@ export const fetchMyPengembalian = async (
 };
 
 /**
- * Antrian konfirmasi Finance - semua pengembalian "Menunggu Konfirmasi",
- * dibatasi ke company Finance yang login kecuali "LOURDES" (sama pola dengan
+ * Antrian konfirmasi pengembalian "Menunggu Konfirmasi" yang boleh diproses
+ * `profile`: Finance approver & admin semuanya, GA hanya yang tarikannya
+ * memakai >1 budget (sama dgn _pc_can_process_pengembalian, 0036), selain itu
+ * kosong. Dibatasi ke company sendiri kecuali "LOURDES" (sama pola dengan
  * fetchSubVoucherPaymentQueue, services/pettyCashSubVoucherService.ts).
  */
-export const fetchPengembalianQueue = async (
-  financeCompany: string | null,
-): Promise<PettyCashPengembalian[]> => {
+export const fetchPengembalianQueue = async (profile: {
+  role: string | null;
+  department: string | null;
+  company: string | null;
+}): Promise<PettyCashPengembalian[]> => {
+  const canProcessAll = isPcFinanceApprover(profile);
+  if (!canProcessAll && !isGADepartment(profile.department)) return [];
+  const financeCompany = profile.company;
+
   let query = supabase
     .from("petty_cash_pengembalian")
     .select(
@@ -109,7 +123,23 @@ export const fetchPengembalianQueue = async (
   });
 
   if (error) throw error;
-  return (data ?? []) as unknown as PettyCashPengembalian[];
+  const rows = (data ?? []) as unknown as PettyCashPengembalian[];
+  if (rows.length === 0) return [];
+
+  const { data: sources, error: sourceError } = await supabase.rpc(
+    "pc_sub_voucher_budget_sources",
+    { p_ids: [...new Set(rows.map((r) => r.sub_voucher_id))] },
+  );
+  if (sourceError) throw sourceError;
+  const withSources = rows.map((row) => ({
+    ...row,
+    budget_sources: ((sources ?? []) as PcBudgetSource[])
+      .filter((s) => s.sub_voucher_id === row.sub_voucher_id)
+      .map((s) => ({ ...s, net: Number(s.net) })),
+  }));
+  return canProcessAll
+    ? withSources
+    : withSources.filter((r) => r.budget_sources.length > 1);
 };
 
 /**
@@ -142,11 +172,17 @@ export const createPengembalian = async (
   return created;
 };
 
-/** Finance mengkonfirmasi uang pengembalian sudah diterima - budget bertambah. */
-export const confirmPengembalian = async (id: number): Promise<void> => {
+/**
+ * Uang pengembalian sudah diterima - budget bertambah. `allocations` wajib
+ * kalau tarikannya memakai >1 budget: dana kembali ke budget mana saja.
+ */
+export const confirmPengembalian = async (
+  id: number,
+  allocations?: { budget_id: number; amount: number }[],
+): Promise<void> => {
   const { data, error } = await supabase.rpc(
     "confirm_petty_cash_pengembalian",
-    { p_id: id },
+    { p_id: id, p_allocations: allocations ?? null },
   );
   if (error) throw error;
   const row = data as unknown as PettyCashPengembalian;

@@ -56,10 +56,9 @@ import {
   getAttachmentSizeError,
   getUploadErrorMessage,
 } from "@/lib/attachments";
-import { Attachment, PettyCashBudget, PettyCashPengajuanItem } from "@/type";
+import { Attachment, PettyCashPengajuanItem } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
 import { formatMoneyNumber } from "@/lib/money";
-import { fetchActiveBudgets } from "@/services/pettyCashBudgetService";
 import { AlertTriangle, Loader2, ShieldAlert, X } from "lucide-react";
 
 export interface PcAdminForceEditValues {
@@ -80,7 +79,6 @@ interface PcAdminForceEditDialogProps {
   docLabel: string; // "Pengajuan" | "Voucher" | "Deklarasi"
   kode: string;
   showNeededDate?: boolean; // false utk Deklarasi
-  showBudget?: boolean; // true utk Pengajuan/Voucher, false utk Deklarasi
   initial: {
     needed_date?: string | Date;
     week_of_month?: number | null;
@@ -101,7 +99,6 @@ export function PcAdminForceEditDialog({
   docLabel,
   kode,
   showNeededDate = true,
-  showBudget = false,
   initial,
   onSubmit,
 }: PcAdminForceEditDialogProps) {
@@ -125,10 +122,6 @@ export function PcAdminForceEditDialog({
   );
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [budgetId, setBudgetId] = useState<number | null>(
-    initial.budget_id ?? null,
-  );
-  const [budgetOptions, setBudgetOptions] = useState<PettyCashBudget[]>([]);
   const [reason, setReason] = useState("");
 
   // Reset seluruh state form tiap dialog dibuka ulang - dialog ini dipakai
@@ -149,21 +142,9 @@ export function PcAdminForceEditDialog({
     setNotes(initial.notes ?? "");
     setItems(initial.items);
     setAttachments(initial.attachments ?? []);
-    setBudgetId(initial.budget_id ?? null);
     setReason("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  useEffect(() => {
-    if (!showBudget || !open) return;
-    fetchActiveBudgets(companyCode)
-      .then(setBudgetOptions)
-      .catch((error: any) =>
-        toast.error("Gagal memuat daftar budget", {
-          description: error.message,
-        }),
-      );
-  }, [showBudget, open, companyCode]);
 
   const handleFileUpload = async (files: File[]) => {
     const file = files[0];
@@ -215,7 +196,8 @@ export function PcAdminForceEditDialog({
           site: site.trim() || null,
           company_code: companyCode.trim(),
           department: department.trim(),
-          budget_id: showBudget ? budgetId : undefined,
+          // Budget diubah lewat "Ubah Budget" (PcAdminBudgetDialog).
+          budget_id: initial.budget_id,
           notes: notes.trim() || null,
           items,
           attachments,
@@ -250,8 +232,8 @@ export function PcAdminForceEditDialog({
             <p>
               Mengubah Company/Departemen di sini TIDAK otomatis meresolusi
               ulang Template Approval maupun Budget - dokumen tetap memakai
-              jalur approval yang sudah ada. Sesuaikan Budget secara manual
-              di bawah kalau perlu.
+              jalur approval yang sudah ada. Sesuaikan Budget lewat tombol
+              &quot;Ubah Budget&quot; kalau perlu.
             </p>
           </div>
 
@@ -328,29 +310,6 @@ export function PcAdminForceEditDialog({
               }
             />
           </div>
-
-          {showBudget && (
-            <div className="space-y-2">
-              <Label>Budget</Label>
-              <SearchableSelect
-                value={budgetId ? String(budgetId) : ""}
-                onValueChange={(val) => setBudgetId(Number(val))}
-              >
-                <SearchableSelectTrigger>
-                  <SearchableSelectValue placeholder="Pilih budget..." />
-                </SearchableSelectTrigger>
-                <SearchableSelectContent>
-                  {budgetOptions.map((b) => (
-                    <SearchableSelectItem key={b.id} value={String(b.id)}>
-                      {b.name} ({b.department}
-                      {b.site ? ` - ${b.site}` : ""}) - Sisa{" "}
-                      {formatMoneyNumber(b.current_budget)}
-                    </SearchableSelectItem>
-                  ))}
-                </SearchableSelectContent>
-              </SearchableSelect>
-            </div>
-          )}
 
           <div className="space-y-2">
             <Label>Daftar Barang</Label>

@@ -15,7 +15,10 @@
 
 "use client";
 
-import { getPcBudgetName } from "@/lib/pcBudget";
+import {
+  getPcBudgetName,
+  getPcBudgetRemaining,
+} from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -301,7 +304,6 @@ function DeklarasiDetailContent({ id }: { id: string }) {
                   onSaveStatus={handleAdminSave}
                   docLabel="Deklarasi"
                   showNeededDate={false}
-                  showBudget={false}
                   editInitial={{
                     site: doc.site,
                     company_code: doc.company_code,
@@ -336,9 +338,7 @@ function DeklarasiDetailContent({ id }: { id: string }) {
             companyCode={doc.company_code}
             site={doc.site}
             budgetName={getPcBudgetName(doc.petty_cash_voucher)}
-            budgetRemaining={
-              doc.petty_cash_voucher?.petty_cash_budget?.current_budget
-            }
+            budgetRemaining={getPcBudgetRemaining(doc.petty_cash_voucher)}
             penggunaBudgetName={
               doc.petty_cash_voucher?.petty_cash_pengajuan?.pengguna_budget_nama
             }

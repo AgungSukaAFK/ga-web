@@ -133,6 +133,17 @@ const KATEGORI = [
   ["Jasa Service", ["SP", "IT"], 4],
 ];
 
+const DEMO_COST_CENTERS = [
+  ["CC-GA", "General Affair"],
+  ["CC-IT", "IT"],
+  ["CC-HR", "Human Resources"],
+  ["CC-FIN", "Finance"],
+  ["CC-PRD", "Produksi"],
+  ["CC-MKT", "Marketing"],
+  ["CC-LOG", "Logistik"],
+  ["CC-SVC", "Service"],
+];
+
 // Vendor "langganan" per kelompok barang - tiap barang dibeli dari 3-5
 // vendor supaya history vendor-nya bervariasi.
 const VENDOR_POOL = {
@@ -211,6 +222,16 @@ function main() {
         `insert into public.vendors (kode_vendor, nama_vendor, tipe_vendor, pic_contact_person, alamat, email)
          values (${sqlStr(kode)}, ${sqlStr(nama)}, ${sqlStr(tipe)}, ${sqlStr(pic)}, ${sqlStr(alamat)}, ${sqlStr(`sales@${kode.toLowerCase()}.co.id`)})
          on conflict (kode_vendor) do nothing;`
+    ).join("\n")
+  );
+  // Cost center demo - setelah `supabase db reset` tabelnya kosong (dulu ikut
+  // dump lama). Idempotent; budget besar supaya MR demo tidak mentok budget.
+  run(
+    DEMO_COST_CENTERS.map(
+      ([code, name]) =>
+        `insert into public.cost_centers (code, name, company_code, initial_budget, current_budget)
+         values (${sqlStr(code)}, ${sqlStr(name)}, '${COMPANY}', 1000000000, 1000000000)
+         on conflict do nothing;`
     ).join("\n")
   );
   run(CLEAN_SQL);
@@ -356,7 +377,10 @@ function main() {
     let lastReceivedMs = null;
     poGroups.forEach((group, gi) => {
       const pool = VENDOR_POOL[group[0].part_number.split("-")[0]];
-      const v = vendors[pick(pool)] ?? vendors["VDR-001"];
+      // VDR-001..015 cuma ada kalau DB lokal berasal dari dump lama; setelah
+      // `supabase db reset` hanya NEW_VENDORS yang ada, jadi pakai yang tersedia.
+      const avail = pool.filter((k) => vendors[k]);
+      const v = vendors[pick(avail.length ? avail : Object.keys(vendors))];
       const poCreatedMs = createdMs + int(1, 6) * DAY + int(0, 8) * HOUR;
       const poStatus =
         status === "On Process"

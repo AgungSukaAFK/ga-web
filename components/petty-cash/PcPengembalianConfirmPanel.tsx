@@ -13,6 +13,8 @@
 "use client";
 
 import { useState } from "react";
+import { CurrencyInput } from "@/components/ui/currency-input";
+import { sumMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +25,9 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 interface PcPengembalianConfirmPanelProps {
   pengembalian: PettyCashPengembalian;
   processing: boolean;
-  onConfirm: () => Promise<void> | void;
+  onConfirm: (
+    allocations?: { budget_id: number; amount: number }[],
+  ) => Promise<void> | void;
   onReject: (reason: string) => Promise<void> | void;
 }
 
@@ -35,6 +39,30 @@ export function PcPengembalianConfirmPanel({
 }: PcPengembalianConfirmPanelProps) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
+
+  // Tarikan yang memakai >1 budget: dana kembali ke mana dipilih di sini,
+  // paling banyak sebesar yang diambil dari budget itu.
+  const sources = pengembalian.budget_sources ?? [];
+  const needsChoice = sources.length > 1;
+  const [returns, setReturns] = useState<Record<number, number>>({});
+  const unassigned = sumMoney([
+    pengembalian.amount,
+    ...sources.map((s) => -(returns[s.budget_id] ?? 0)),
+  ]);
+  const overLimit = sources.some((s) => (returns[s.budget_id] ?? 0) > s.net);
+  const canConfirm = !needsChoice || (unassigned === 0 && !overLimit);
+
+  const handleConfirm = () =>
+    onConfirm(
+      needsChoice
+        ? sources
+            .filter((s) => returns[s.budget_id] > 0)
+            .map((s) => ({
+              budget_id: s.budget_id,
+              amount: returns[s.budget_id],
+            }))
+        : undefined,
+    );
 
   const rows: [string, string][] = [
     ["Pemohon", pengembalian.users_with_profiles?.nama || "-"],
@@ -94,6 +122,66 @@ export function PcPengembalianConfirmPanel({
         </div>
       </div>
 
+      {needsChoice && !rejecting && (
+        <div className="space-y-3 rounded-md border p-3">
+          <div>
+            <p className="text-sm font-medium">Dana kembali ke budget mana?</p>
+            <p className="text-xs text-muted-foreground">
+              Tarikan ini memakai {sources.length} budget. Isi salah satu, atau
+              bagi ke beberapa budget.
+            </p>
+          </div>
+          {sources.map((s) => {
+            const value = returns[s.budget_id] ?? 0;
+            const fill = Math.min(s.net, sumMoney([value, unassigned]));
+            return (
+              <div key={s.budget_id} className="space-y-1.5">
+                <Label htmlFor={`return-${s.budget_id}`}>
+                  {s.name} ({s.company_code ?? "-"})
+                </Label>
+                <div className="flex items-center gap-2">
+                  <CurrencyInput
+                    id={`return-${s.budget_id}`}
+                    value={value}
+                    onValueChange={(amount) =>
+                      setReturns((prev) => ({ ...prev, [s.budget_id]: amount }))
+                    }
+                    disabled={processing}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setReturns((prev) => ({ ...prev, [s.budget_id]: fill }))
+                    }
+                    disabled={processing || unassigned <= 0 || fill <= value}
+                  >
+                    Isi sisanya
+                  </Button>
+                </div>
+                <p
+                  className={
+                    value > s.net
+                      ? "text-xs text-destructive"
+                      : "text-xs text-muted-foreground"
+                  }
+                >
+                  Maksimal {formatCurrency(s.net)} (dana yang diambil dari budget
+                  ini)
+                </p>
+              </div>
+            );
+          })}
+          {unassigned !== 0 && (
+            <p className="text-xs text-destructive">
+              {unassigned > 0 ? "Belum dibagi" : "Kelebihan"}{" "}
+              {formatCurrency(Math.abs(unassigned))}
+            </p>
+          )}
+        </div>
+      )}
+
       {rejecting && (
         <div className="space-y-2">
           <Label>
@@ -143,7 +231,10 @@ export function PcPengembalianConfirmPanel({
               <XCircle className="mr-2 h-4 w-4" />
               Tolak
             </Button>
-            <Button onClick={() => onConfirm()} disabled={processing}>
+            <Button
+              onClick={handleConfirm}
+              disabled={processing || !canConfirm}
+            >
               {processing ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (

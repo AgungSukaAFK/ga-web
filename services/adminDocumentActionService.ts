@@ -167,6 +167,8 @@ export interface AdminActionPoSummary {
 }
 
 export interface AdminActionPreview {
+  /** Status dokumen di DB sudah beda dari yang tampil di halaman - halaman perlu dimuat ulang. */
+  stale?: boolean;
   action: AdminDocumentAction;
   /** Kode dokumen yang dikenai aksi (MR atau PO). */
   kode: string;
@@ -536,6 +538,7 @@ export const previewCancelMr = async (mrId: number): Promise<AdminActionPreview>
   const preview = emptyPreview("cancel_mr", mr.kode_mr);
   if (mr.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("MR ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
 
@@ -608,6 +611,7 @@ export const previewCancelPo = async (poId: number): Promise<AdminActionPreview>
   const preview = emptyPreview("cancel_po", po.kode_po);
   if (po.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("PO ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
   if (isPoReceived(po)) {
@@ -676,6 +680,7 @@ export const previewReopenMr = async (mrId: number): Promise<AdminActionPreview>
   const preview = emptyPreview("reopen_mr", mr.kode_mr);
   if (mr.status !== DOC_STATUS_CANCELLED) {
     preview.blockers.push("Hanya MR yang berstatus Cancelled yang bisa dibuka kembali.");
+    preview.stale = true;
     return preview;
   }
 
@@ -721,6 +726,7 @@ export const previewReopenPo = async (poId: number): Promise<AdminActionPreview>
   const preview = emptyPreview("reopen_po", po.kode_po);
   if (po.status !== DOC_STATUS_CANCELLED) {
     preview.blockers.push("Hanya PO yang berstatus Cancelled yang bisa dibuka kembali.");
+    preview.stale = true;
     return preview;
   }
   if (hasReturnHistory(po)) {
@@ -836,6 +842,7 @@ export const previewClosePoRemainder = async (
   const preview = emptyPreview("close_po_remainder", po.kode_po);
   if (po.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("PO ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
   if (po.closed_remainder) {
@@ -961,6 +968,7 @@ export const previewCloseMrRemainder = async (
   const preview = emptyPreview("close_mr_remainder", mr.kode_mr);
   if (mr.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("MR ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
   if (!PO_ELIGIBLE_MR_STATUSES.includes(mr.status)) {
@@ -1145,6 +1153,7 @@ export const previewApprovalShortcut = async (
   const { approvals } = row;
   if (row.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push('Dokumen ini dibatalkan - pakai "Buka Kembali" dulu.');
+    preview.stale = true;
     return preview;
   }
   // Status di luar fase approval tidak ikut dihitung ulang dari approval -
@@ -1263,6 +1272,7 @@ export const previewUnpayPo = async (poId: number): Promise<AdminActionPreview> 
   const preview = emptyPreview("unpay_po", po.kode_po);
   if (po.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("PO ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
   if (!isPoPaidOrPartlyPaid(po)) {
@@ -1338,6 +1348,7 @@ export const previewUnreceivePo = async (poId: number): Promise<AdminActionPrevi
   const preview = emptyPreview("unreceive_po", po.kode_po);
   if (po.status === DOC_STATUS_CANCELLED) {
     preview.blockers.push("PO ini sudah dibatalkan.");
+    preview.stale = true;
     return preview;
   }
   if (po.closed_remainder) {

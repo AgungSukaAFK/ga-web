@@ -22,6 +22,7 @@ import { PcCoaBreakdown } from "./PcCoaBreakdown";
 import { PcRevisionHistory } from "./PcRevisionHistory";
 import {
   Attachment,
+  PcBudgetAllocation,
   PcDocumentRevision,
   PcPaymentInfo,
   PettyCashPengajuanApprover,
@@ -29,6 +30,7 @@ import {
 } from "@/type";
 import { PcPaymentInfoView } from "./PcPaymentInfoView";
 import { PcBudgetWarning } from "./PcBudgetWarning";
+import { PcBudgetSplitInfo } from "./PcBudgetSplitInfo";
 import { formatCurrency } from "@/lib/utils";
 import { getPcApprovalLevel } from "@/lib/pcApprovalFlow";
 import { AdminApprovalNote } from "@/components/admin-approval-note";
@@ -79,6 +81,11 @@ interface PcDocumentInfoPanelProps {
   site?: string | null;
   budgetName?: string | null;
   budgetRemaining?: number | null;
+  // Pembagian ke >1 budget (getPcBudgetSplit) - tampil sbg rincian sendiri,
+  // menggantikan field Budget & peringatan satu budget. `budgetVoucherId`
+  // diisi kalau dokumennya Voucher.
+  budgetSplit?: PcBudgetAllocation[] | null;
+  budgetVoucherId?: number;
   // Nominal yang dibandingkan dgn budgetRemaining utk peringatan "budget
   // tidak mencukupi" (lihat pcBudgetCheckAmount, PcBudgetWarning.tsx).
   // undefined/null = tidak dicek (mis. Sub-Voucher/Deklarasi, budget-nya
@@ -118,6 +125,8 @@ export function PcDocumentInfoPanel({
   site,
   budgetName,
   budgetRemaining,
+  budgetSplit,
+  budgetVoucherId,
   budgetCheckAmount,
   budgetCheckLabel,
   penggunaBudgetName,
@@ -138,7 +147,7 @@ export function PcDocumentInfoPanel({
   return (
     <div className="space-y-5">
       <PcBudgetWarning
-        amount={budgetCheckAmount}
+        amount={budgetSplit ? null : budgetCheckAmount}
         budgetRemaining={budgetRemaining}
         budgetName={budgetName}
         amountLabel={budgetCheckLabel}
@@ -165,7 +174,7 @@ export function PcDocumentInfoPanel({
         <InfoField icon={Building2} label="Departemen" value={department} />
         <InfoField icon={Wallet} label="Company" value={companyCode} />
         <InfoField icon={MapPin} label="Site" value={site} />
-        {budgetName && (
+        {budgetName && !budgetSplit && (
           <InfoField
             icon={Wallet}
             label="Budget"
@@ -200,6 +209,14 @@ export function PcDocumentInfoPanel({
           />
         )}
       </div>
+
+      {budgetSplit && (
+        <PcBudgetSplitInfo
+          allocations={budgetSplit}
+          voucherId={budgetVoucherId}
+          checkBalance={budgetCheckAmount != null}
+        />
+      )}
 
       {notes && (
         <div className="text-sm bg-muted/50 rounded-md p-3 border">
@@ -328,6 +345,7 @@ export function PcDocumentInfoPanel({
           items,
           attachments,
           payment: payment ?? undefined,
+          budget: budgetName,
         }}
       />
     </div>

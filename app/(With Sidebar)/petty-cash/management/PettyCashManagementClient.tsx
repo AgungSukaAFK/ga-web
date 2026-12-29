@@ -34,7 +34,11 @@
 
 "use client";
 
-import { getPcBudgetName } from "@/lib/pcBudget";
+import {
+  getPcBudgetName,
+  getPcBudgetRemaining,
+  getPcBudgetSplit,
+} from "@/lib/pcBudget";
 import { useEffect, useState } from "react";
 import { Content } from "@/components/content";
 import {
@@ -785,7 +789,13 @@ export default function PettyCashManagementClient() {
                 companyCode={getCompanyCode(stage, selected)}
                 site={(selected as any).site}
                 budgetName={getPcBudgetName(getBudgetDoc(stage, selected))}
-                budgetRemaining={getBudget(stage, selected)?.current_budget}
+                budgetRemaining={getPcBudgetRemaining(getBudgetDoc(stage, selected))}
+                budgetSplit={
+                  stage === "pengajuan" || stage === "voucher"
+                    ? getPcBudgetSplit(getBudgetDoc(stage, selected))
+                    : null
+                }
+                budgetVoucherId={stage === "voucher" ? selected.id : undefined}
                 budgetCheckAmount={
                   stage === "pengajuan" || stage === "voucher"
                     ? pcBudgetCheckAmount(stage, selected as any)

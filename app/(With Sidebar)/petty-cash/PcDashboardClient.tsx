@@ -222,9 +222,7 @@ export default function PcDashboardClient() {
         finance
           ? fetchSubVoucherPaymentQueue(currentProfile.company)
           : Promise.resolve([]),
-        finance
-          ? fetchPengembalianQueue(currentProfile.company)
-          : Promise.resolve([]),
+        fetchPengembalianQueue(currentProfile),
         fetchActiveBudgets(budgetCompanyFilter),
         adminGA ? fetchAllPengajuan() : Promise.resolve([]),
         adminGA ? fetchAllVouchers() : Promise.resolve([]),

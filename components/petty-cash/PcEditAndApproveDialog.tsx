@@ -54,12 +54,17 @@ import {
   Attachment,
   BankAccount,
   PcPaymentInfo,
-  PettyCashBudget,
+  PcBudgetAllocation,
   PettyCashPengajuanItem,
 } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
-import { formatMoneyNumber } from "@/lib/money";
-import { fetchActiveBudgets } from "@/services/pettyCashBudgetService";
+import { sumMoney } from "@/lib/money";
+import {
+  buildPcBudgetRows,
+  PcBudgetRow,
+  validatePcBudgetRows,
+} from "@/lib/pcBudget";
+import { PcBudgetAllocationEditor } from "@/components/petty-cash/PcBudgetAllocationEditor";
 import { fetchVoucherOwnerBankAccounts } from "@/services/pettyCashVoucherService";
 import { EMPTY_PC_PAYMENT, validatePcPayment } from "@/lib/pcPayment";
 import { PcPaymentMethodField } from "@/components/petty-cash/PcPaymentMethodField";
@@ -73,9 +78,9 @@ export interface PcEditAndApproveEdits {
   notes: string | null;
   items: PettyCashPengajuanItem[];
   attachments: Attachment[];
-  // Cuma terisi kalau showBudget=true (docLabel "Pengajuan") - lihat
-  // komentar budget_id di EditPengajuanEdits, services/pettyCashPengajuanService.ts.
-  budget_id?: number | null;
+  // Cuma terisi kalau showBudget=true (Pengajuan/Voucher) - lihat
+  // EditPengajuanEdits.budgets, services/pettyCashPengajuanService.ts.
+  budgets?: PcBudgetRow[];
   // Cuma terisi utk Voucher (paymentVoucherId diisi).
   payment?: PcPaymentInfo;
 }
@@ -87,10 +92,8 @@ interface PcEditAndApproveDialogProps {
   kode: string;
   companyCode: string; // dipakai nentuin coaMode/lockedCoa sama seperti saat dokumen dibuat
   showNeededDate?: boolean; // false utk Deklarasi (tidak punya needed_date)
-  // true HANYA utk docLabel "Pengajuan" - approver Pengajuan boleh ganti
-  // Budget yang auto-terisi (lihat komentar budget_id, PettyCashPengajuan,
-  // type/index.ts). Voucher/Deklarasi tidak punya kontrol ini (budget_id
-  // Voucher cuma disalin dari Pengajuan asalnya, tidak diedit lagi di sini).
+  // true utk Pengajuan & Voucher - approver boleh ganti Budget atau
+  // menambah budget lain. Deklarasi tidak punya budget sendiri.
   showBudget?: boolean;
   // Id Voucher - diisi HANYA utk docLabel "Voucher", menampilkan field
   // Metode Pencairan (rekening dimuat dari pemilik Voucher ini).
@@ -102,6 +105,7 @@ interface PcEditAndApproveDialogProps {
     items: PettyCashPengajuanItem[];
     attachments: Attachment[];
     budget_id?: number | null;
+    budget_allocations?: PcBudgetAllocation[] | null;
     payment?: PcPaymentInfo;
   };
   onSubmit: (edits: PcEditAndApproveEdits) => Promise<void> | void;
@@ -137,10 +141,10 @@ export function PcEditAndApproveDialog({
   );
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [budgetId, setBudgetId] = useState<number | null>(
-    initial.budget_id ?? null,
+  const totalAmount = sumMoney(items.map((i) => i.subtotal));
+  const [budgets, setBudgets] = useState<PcBudgetRow[]>(() =>
+    buildPcBudgetRows({ ...initial, total: totalAmount }),
   );
-  const [budgetOptions, setBudgetOptions] = useState<PettyCashBudget[]>([]);
   const [payment, setPayment] = useState<PcPaymentInfo>(
     initial.payment ?? EMPTY_PC_PAYMENT,
   );
@@ -155,19 +159,6 @@ export function PcEditAndApproveDialog({
       .catch(() => setOwnerAccounts([]))
       .finally(() => setLoadingAccounts(false));
   }, [open, paymentVoucherId]);
-
-  useEffect(() => {
-    if (!showBudget || !open) return;
-    // Dikunci ke company dokumen ini (sama seperti coaMode/lockedCoa di
-    // bawah) - approver tidak boleh salah pasang budget milik company lain.
-    fetchActiveBudgets(companyCode)
-      .then(setBudgetOptions)
-      .catch((error: any) =>
-        toast.error("Gagal memuat daftar budget", {
-          description: error.message,
-        }),
-      );
-  }, [showBudget, open, companyCode]);
 
   const handleFileUpload = async (files: File[]) => {
     const file = files[0];
@@ -211,6 +202,10 @@ export function PcEditAndApproveDialog({
       (initial.attachments ?? []).length > 0
     )
       return toast.error("Bukti struk/nota wajib dilampirkan.");
+    if (showBudget) {
+      const budgetError = validatePcBudgetRows(budgets, totalAmount);
+      if (budgetError) return toast.error(budgetError);
+    }
     if (showPayment) {
       const paymentError = validatePcPayment(payment);
       if (paymentError) return toast.error(paymentError);
@@ -224,7 +219,7 @@ export function PcEditAndApproveDialog({
         notes: notes.trim() || null,
         items,
         attachments,
-        budget_id: showBudget ? budgetId : undefined,
+        budgets: showBudget ? budgets : undefined,
         payment: showPayment ? payment : undefined,
       });
       onOpenChange(false);
@@ -300,33 +295,6 @@ export function PcEditAndApproveDialog({
             />
           </div>
 
-          {showBudget && (
-            <div className="space-y-2">
-              <Label>Budget</Label>
-              <SearchableSelect
-                value={budgetId ? String(budgetId) : ""}
-                onValueChange={(val) => setBudgetId(Number(val))}
-              >
-                <SearchableSelectTrigger>
-                  <SearchableSelectValue placeholder="Pilih budget..." />
-                </SearchableSelectTrigger>
-                <SearchableSelectContent>
-                  {budgetOptions.map((b) => (
-                    <SearchableSelectItem key={b.id} value={String(b.id)}>
-                      {b.name} ({b.department}
-                      {b.site ? ` - ${b.site}` : ""}) - Sisa{" "}
-                      {formatMoneyNumber(b.current_budget)}
-                    </SearchableSelectItem>
-                  ))}
-                </SearchableSelectContent>
-              </SearchableSelect>
-              <p className="text-xs text-muted-foreground">
-                Budget yang menanggung Pengajuan ini - auto-terisi sesuai
-                departemen requester, boleh diganti di sini kalau perlu.
-              </p>
-            </div>
-          )}
-
           {showPayment && (
             <PcPaymentMethodField
               value={payment}
@@ -349,6 +317,17 @@ export function PcEditAndApproveDialog({
               coaSearchFilter={isLourdes ? null : (companyCode as "GMI" | "GIS")}
             />
           </div>
+
+          {/* Setelah Daftar Barang: total yang dibagi ikut barangnya. */}
+          {showBudget && (
+            <PcBudgetAllocationEditor
+              value={budgets}
+              onChange={setBudgets}
+              total={totalAmount}
+              companyCode={companyCode}
+              disabled={submitting}
+            />
+          )}
 
           <div className="space-y-2">
             <Label>Lampiran</Label>

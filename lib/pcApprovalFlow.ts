@@ -355,6 +355,8 @@ export interface PcEditableFields<TItem = unknown, TAttachment = unknown> {
   attachments: TAttachment[];
   // Metode pencairan - cuma Voucher yang punya & bisa diedit approver.
   payment?: PcPaymentInfo;
+  // Nama budget sebelum diedit - cuma Pengajuan/Voucher.
+  budget?: string | null;
 }
 
 export interface PcRevisionEntry<TItem = unknown, TAttachment = unknown> {
@@ -411,6 +413,7 @@ export const buildEditAndApproveUpdate = <
       items: current.items,
       attachments: current.attachments,
       ...(current.payment ? { payment: current.payment } : {}),
+      ...(current.budget ? { budget: current.budget } : {}),
     },
   };
 

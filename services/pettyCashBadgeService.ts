@@ -17,6 +17,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchMyPcTurnIds, PcTurnDocType } from "@/services/pcApproverService";
 import { buildActionItems } from "@/services/pettyCashDashboardService";
 import { isPcFinanceApprover } from "@/lib/constants/departments";
+import { fetchPengembalianQueue } from "@/services/pettyCashPengembalianService";
 import { PettyCashPengajuanWithChain } from "@/type";
 
 const supabase = createClient();
@@ -127,7 +128,8 @@ export const fetchPcBadgeCounts = async (
             "Menunggu Konfirmasi",
             profile.company,
           )
-        : Promise.resolve(0),
+        : // GA: hanya pengembalian multi budget (kosong utk selain GA).
+          fetchPengembalianQueue(profile).then((rows) => rows.length),
       isFinanceApprover
         ? countPembatalanQueue(profile.company)
         : Promise.resolve(0),

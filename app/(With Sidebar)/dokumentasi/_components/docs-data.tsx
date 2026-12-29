@@ -447,6 +447,14 @@ export const FLOWS: Record<FlowId, Flow> = {
             (juga di approval Voucher). Approver tetap bisa menyetujui atau
             menolak; peringatan ini hanya informasi.
           </>,
+          <>
+            Budget kurang? Lewat {b("Edit & Setujui")}, approver Pengajuan maupun
+            Voucher bisa mengganti budget atau menekan {b("Tambah Budget")}{" "}
+            untuk mengambil kekurangannya dari budget lain, termasuk company
+            lain. Nominal tiap budget diisi dan jumlahnya harus sama dengan
+            total dokumen. Admin bisa mengubah budget kapan saja lewat Kontrol
+            Admin di halaman detail.
+          </>,
         ],
         status: { from: "In Approval", to: "Approved", domain: "pc" },
         visual: "pc-approval-pengajuan",
@@ -1064,7 +1072,7 @@ export const STATUS_GROUPS: {
       { status: "Rejected", domain: "pc", desc: "Ditolak salah satu approver (alasan dicatat di riwayat diskusi). Pengajuan, Voucher, dan Deklarasi yang ditolak bisa diajukan ulang." },
       { status: "Dibatalkan", domain: "pc", desc: "Pembatalan disetujui Finance. Berlaku untuk Pengajuan, Voucher, dan tarikan yang belum dibayar (nominalnya sudah dikembalikan ke budget). Final, tidak bisa diproses lagi." },
       { status: "Menunggu Persetujuan", label: "Pembatalan: Menunggu Persetujuan", domain: "pc", desc: "Pemohon mengajukan pembatalan dan Finance belum memutuskan. Selama ini Tarik Dana & pembayaran ditahan." },
-      { status: "Menunggu Konfirmasi", label: "Pengembalian: Menunggu Konfirmasi", domain: "pc", desc: "Pemohon mengembalikan sisa dana tarikan. Budget bertambah setelah Finance mengonfirmasi uangnya diterima." },
+      { status: "Menunggu Konfirmasi", label: "Pengembalian: Menunggu Konfirmasi", domain: "pc", desc: "Pemohon mengembalikan sisa dana tarikan. Budget bertambah setelah Finance mengonfirmasi uangnya diterima. Kalau tarikannya memakai lebih dari satu budget, Finance, admin, atau GA memilih dana kembali ke budget mana." },
     ],
   },
 ];

@@ -17,7 +17,8 @@
 //     dokumen ini Voucher, kode Sub-Voucher turunannya OTOMATIS ikut
 //     berubah (lihat catatan di bawah tombolnya).
 //  3. Edit Paksa - buka PcAdminForceEditDialog (item/tanggal/departemen/
-//     company/budget/catatan/lampiran, di status apa pun).
+//     company/catatan/lampiran, di status apa pun). Budget Pengajuan/Voucher
+//     lewat tombol "Ubah Budget" (PcAdminBudgetDialog).
 //  4. Hapus Dokumen (Zona Bahaya) - buka PcAdminDeleteDialog, cascade hapus
 //     + refund budget lewat admin_delete_petty_cash_document.
 //
@@ -69,7 +70,12 @@ import {
   Save,
   Tag,
   Trash2,
+  Wallet,
 } from "lucide-react";
+import {
+  PcAdminBudgetDialog,
+  PcAdminBudgetDoc,
+} from "@/components/petty-cash/PcAdminBudgetDialog";
 
 const APPROVAL_STATUS_OPTIONS = ["pending", "approved", "rejected"] as const;
 
@@ -88,7 +94,9 @@ interface PcAdminOverridePanelProps {
   // Utk dialog Edit Paksa (PcAdminForceEditDialog) - lihat props-nya.
   docLabel: string; // "Pengajuan" | "Voucher" | "Deklarasi"
   showNeededDate?: boolean;
-  showBudget?: boolean;
+  // Diisi utk Pengajuan/Voucher - menampilkan "Ubah Budget".
+  budgetDoc?: PcAdminBudgetDoc;
+  onBudgetSaved?: () => Promise<void> | void;
   editInitial: {
     needed_date?: string | Date;
     week_of_month?: number | null;
@@ -117,7 +125,8 @@ export function PcAdminOverridePanel({
   onSaveStatus,
   docLabel,
   showNeededDate = true,
-  showBudget = false,
+  budgetDoc,
+  onBudgetSaved,
   editInitial,
   onForceEdit,
   onRenameKode,
@@ -134,6 +143,7 @@ export function PcAdminOverridePanel({
 
   const [forceEditOpen, setForceEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
 
   // Status dokumen ikut jalur approval (status di luar fase approval, mis.
   // Voucher "Selesai", tidak disentuh) - divalidasi ulang saat simpan.
@@ -345,10 +355,28 @@ export function PcAdminOverridePanel({
           <PencilLine className="mr-2 h-4 w-4" /> Edit Paksa Dokumen (Admin)
         </Button>
         <p className="text-xs text-muted-foreground mt-1.5">
-          Edit item/tanggal/departemen/company/budget/catatan/lampiran di
+          Edit item/tanggal/departemen/company/catatan/lampiran di
           status apa pun - tidak perlu giliran approval.
         </p>
       </div>
+
+      {budgetDoc && (
+        <div className="border-t border-amber-200 dark:border-amber-900 pt-4">
+          <Button variant="outline" size="sm" onClick={() => setBudgetOpen(true)}>
+            <Wallet className="mr-2 h-4 w-4" /> Ubah Budget (Admin)
+          </Button>
+          <p className="text-xs text-muted-foreground mt-1.5">
+            Ganti atau tambah budget {budgetDoc.kode} kapan saja. Dana yang
+            sudah ditarik ikut dipindah ke budget baru.
+          </p>
+          <PcAdminBudgetDialog
+            open={budgetOpen}
+            onOpenChange={setBudgetOpen}
+            doc={budgetDoc}
+            onSaved={() => onBudgetSaved?.()}
+          />
+        </div>
+      )}
 
       {/* 4. Zona bahaya */}
       <div className="border-t border-destructive/30 pt-4 space-y-2">
@@ -370,7 +398,6 @@ export function PcAdminOverridePanel({
         docLabel={docLabel}
         kode={kode}
         showNeededDate={showNeededDate}
-        showBudget={showBudget}
         initial={editInitial}
         onSubmit={onForceEdit}
       />

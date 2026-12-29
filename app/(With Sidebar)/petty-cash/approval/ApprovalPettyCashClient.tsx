@@ -20,7 +20,9 @@
 // Sesi ke-5 ("Konfirmasi Pengembalian Dana") kebalikan dari sesi ke-4 -
 // requester mengembalikan sisa dana tarikan (lihat
 // services/pettyCashPengembalianService.ts), Finance mengkonfirmasi uangnya
-// sudah diterima (budget bertambah) atau menolak dengan alasan.
+// sudah diterima (budget bertambah) atau menolak dengan alasan. Tarikan yang
+// memakai >1 budget juga bisa diproses GA, sambil memilih dana kembali ke
+// budget mana.
 //
 // Sesi ke-6 ("Permintaan Pembatalan") - requester mengajukan pembatalan
 // Pengajuan (services/pettyCashPembatalanService.ts), Finance menyetujui
@@ -29,7 +31,11 @@
 
 "use client";
 
-import { getPcBudgetName } from "@/lib/pcBudget";
+import {
+  getPcBudgetName,
+  getPcBudgetRemaining,
+  getPcBudgetSplit,
+} from "@/lib/pcBudget";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Content } from "@/components/content";
@@ -94,10 +100,11 @@ import {
   approvePembatalan,
   rejectPembatalan,
 } from "@/services/pettyCashPembatalanService";
-import { isPcFinanceApprover } from "@/lib/constants/departments";
+import { isGADepartment, isPcFinanceApprover } from "@/lib/constants/departments";
 import { pickPcPayment, resolveSubVoucherPayment } from "@/lib/pcPayment";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
-import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
+import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
+import { PcBudgetInfoDialog } from "@/components/petty-cash/PcBudgetInfoDialog";
 import { PcEskalasiBadge } from "@/components/petty-cash/PcEskalasiBadge";
 import { PcPaymentInfoView } from "@/components/petty-cash/PcPaymentInfoView";
 import { PcPembatalanConfirmPanel } from "@/components/petty-cash/PcPembatalanConfirmPanel";
@@ -111,6 +118,7 @@ import {
   Inbox,
   CalendarDays,
   ExternalLink,
+  Eye,
 } from "lucide-react";
 
 const formatDate = (dateStr: string | Date) =>
@@ -203,9 +211,7 @@ export default function ApprovalPettyCashClient() {
           finance
             ? fetchSubVoucherPaymentQueue(currentProfile.company)
             : Promise.resolve([]),
-          finance
-            ? fetchPengembalianQueue(currentProfile.company)
-            : Promise.resolve([]),
+          fetchPengembalianQueue(currentProfile),
           finance
             ? fetchPembatalanQueue(currentProfile.company)
             : Promise.resolve([]),
@@ -246,8 +252,8 @@ export default function ApprovalPettyCashClient() {
     setPaymentQueue(await fetchSubVoucherPaymentQueue(profile.company));
   };
   const refetchPengembalian = async () => {
-    if (!profile || !isFinanceApprover(profile)) return;
-    setPengembalianQueue(await fetchPengembalianQueue(profile.company));
+    if (!profile) return;
+    setPengembalianQueue(await fetchPengembalianQueue(profile));
   };
   const refetchPembatalan = async () => {
     if (!profile || !isFinanceApprover(profile)) return;
@@ -460,11 +466,13 @@ export default function ApprovalPettyCashClient() {
   };
 
   // --- Konfirmasi Pengembalian Dana (Finance) ---
-  const handleConfirmPengembalian = async () => {
+  const handleConfirmPengembalian = async (
+    allocations?: { budget_id: number; amount: number }[],
+  ) => {
     if (!selectedPengembalian) return;
     setProcessingPengembalian(true);
     try {
-      await confirmPengembalian(selectedPengembalian.id);
+      await confirmPengembalian(selectedPengembalian.id, allocations);
       toast.success(
         `${selectedPengembalian.kode_pengembalian} dikonfirmasi, budget sudah bertambah.`,
       );
@@ -558,7 +566,7 @@ export default function ApprovalPettyCashClient() {
         }
       >
         <StickyHeaderTable
-          className="min-w-[850px]"
+          className="min-w-[930px]"
           containerClassName="rounded-md border overflow-x-auto"
           header={
             <TableRow>
@@ -570,7 +578,7 @@ export default function ApprovalPettyCashClient() {
                 Total Pengajuan
               </TableHead>
               <TableHead className="w-[130px]">Dibutuhkan</TableHead>
-              <TableHead className="w-[110px] text-right">Aksi</TableHead>
+              <TableHead className="w-[190px] text-right">Aksi</TableHead>
             </TableRow>
           }
         >
@@ -614,13 +622,20 @@ export default function ApprovalPettyCashClient() {
                     {formatDate(pj.needed_date)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedPengajuan(pj)}
-                    >
-                      Proses
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={`/petty-cash/pengajuan/${pj.id}`} target="_blank">
+                          <Eye className="mr-1 h-4 w-4" /> Detail
+                        </Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setSelectedPengajuan(pj)}
+                      >
+                        Proses
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -635,7 +650,7 @@ export default function ApprovalPettyCashClient() {
         description="Daftar Pengajuan Voucher Petty Cash yang menunggu persetujuan Anda."
       >
         <StickyHeaderTable
-          className="min-w-[900px]"
+          className="min-w-[980px]"
           containerClassName="rounded-md border overflow-x-auto"
           header={
             <TableRow>
@@ -648,7 +663,7 @@ export default function ApprovalPettyCashClient() {
                 Total Voucher
               </TableHead>
               <TableHead className="w-[130px]">Dibutuhkan</TableHead>
-              <TableHead className="w-[110px] text-right">Aksi</TableHead>
+              <TableHead className="w-[190px] text-right">Aksi</TableHead>
             </TableRow>
           }
         >
@@ -697,13 +712,20 @@ export default function ApprovalPettyCashClient() {
                     {formatDate(v.needed_date)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedVoucher(v)}
-                    >
-                      Proses
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={`/petty-cash/voucher/${v.id}`} target="_blank">
+                          <Eye className="mr-1 h-4 w-4" /> Detail
+                        </Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setSelectedVoucher(v)}
+                      >
+                        Proses
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -718,7 +740,7 @@ export default function ApprovalPettyCashClient() {
         description="Daftar Deklarasi Petty Cash yang menunggu persetujuan Anda."
       >
         <StickyHeaderTable
-          className="min-w-[950px]"
+          className="min-w-[1030px]"
           containerClassName="rounded-md border overflow-x-auto"
           header={
             <TableRow>
@@ -730,7 +752,7 @@ export default function ApprovalPettyCashClient() {
               <TableHead className="w-[150px] text-right">
                 Total Deklarasi
               </TableHead>
-              <TableHead className="w-[110px] text-right">Aksi</TableHead>
+              <TableHead className="w-[190px] text-right">Aksi</TableHead>
             </TableRow>
           }
         >
@@ -769,13 +791,20 @@ export default function ApprovalPettyCashClient() {
                     {formatCurrency(d.total_amount)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setSelectedDeklarasi(d)}
-                    >
-                      Proses
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={`/petty-cash/deklarasi/${d.id}`} target="_blank">
+                          <Eye className="mr-1 h-4 w-4" /> Detail
+                        </Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setSelectedDeklarasi(d)}
+                      >
+                        Proses
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
@@ -791,7 +820,7 @@ export default function ApprovalPettyCashClient() {
           description="Daftar tarikan dana Petty Cash yang menunggu ditransfer/dibayar Finance."
         >
           <StickyHeaderTable
-            className="min-w-[1100px]"
+            className="min-w-[1180px]"
             containerClassName="rounded-md border overflow-x-auto"
             header={
               <TableRow>
@@ -804,7 +833,7 @@ export default function ApprovalPettyCashClient() {
                 <TableHead className="w-[150px] text-right">
                   Nominal Tarikan
                 </TableHead>
-                <TableHead className="w-[110px] text-right">Aksi</TableHead>
+                <TableHead className="w-[190px] text-right">Aksi</TableHead>
               </TableRow>
             }
           >
@@ -851,13 +880,20 @@ export default function ApprovalPettyCashClient() {
                       {formatCurrency(sv.amount)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openPaymentDialog(sv)}
-                      >
-                        Proses
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href={`/petty-cash/sub-voucher/${sv.id}`} target="_blank">
+                            <Eye className="mr-1 h-4 w-4" /> Detail
+                          </Link>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openPaymentDialog(sv)}
+                        >
+                          Proses
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -867,14 +903,15 @@ export default function ApprovalPettyCashClient() {
         </Content>
       )}
 
-      {/* --- SESI 5: KONFIRMASI PENGEMBALIAN DANA (Finance/admin only) --- */}
-      {isFinanceApprover(profile) && (
+      {/* --- SESI 5: KONFIRMASI PENGEMBALIAN DANA (Finance/admin; GA hanya
+          tarikan yang memakai lebih dari satu budget) --- */}
+      {(isFinanceApprover(profile) || isGADepartment(profile?.department)) && (
         <Content
           title="Konfirmasi Pengembalian Dana"
           description="Sisa dana tarikan yang dikembalikan requester - konfirmasi setelah uangnya benar-benar diterima."
         >
           <StickyHeaderTable
-            className="min-w-[900px]"
+            className="min-w-[980px]"
             containerClassName="rounded-md border overflow-x-auto"
             header={
               <TableRow>
@@ -886,7 +923,7 @@ export default function ApprovalPettyCashClient() {
                 <TableHead className="w-[150px] text-right">
                   Nominal Dikembalikan
                 </TableHead>
-                <TableHead className="w-[110px] text-right">Aksi</TableHead>
+                <TableHead className="w-[190px] text-right">Aksi</TableHead>
               </TableRow>
             }
           >
@@ -927,13 +964,20 @@ export default function ApprovalPettyCashClient() {
                       {formatCurrency(pg.amount)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setSelectedPengembalian(pg)}
-                      >
-                        Proses
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href={`/petty-cash/sub-voucher/${pg.sub_voucher_id}`} target="_blank">
+                            <Eye className="mr-1 h-4 w-4" /> Detail
+                          </Link>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setSelectedPengembalian(pg)}
+                        >
+                          Proses
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -950,7 +994,7 @@ export default function ApprovalPettyCashClient() {
           description="Pengajuan yang diminta dibatalkan pemohon. Selama menunggu, Tarik Dana & pembayaran tarikannya ditahan."
         >
           <StickyHeaderTable
-            className="min-w-[900px]"
+            className="min-w-[980px]"
             containerClassName="rounded-md border overflow-x-auto"
             header={
               <TableRow>
@@ -962,7 +1006,7 @@ export default function ApprovalPettyCashClient() {
                 <TableHead className="w-[150px] text-right">
                   Total Pengajuan
                 </TableHead>
-                <TableHead className="w-[110px] text-right">Aksi</TableHead>
+                <TableHead className="w-[190px] text-right">Aksi</TableHead>
               </TableRow>
             }
           >
@@ -1010,13 +1054,20 @@ export default function ApprovalPettyCashClient() {
                       {formatCurrency(pb.petty_cash_pengajuan?.total_amount ?? 0)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setSelectedPembatalan(pb)}
-                      >
-                        Proses
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href={`/petty-cash/pengajuan/${pb.pengajuan_id}`} target="_blank">
+                            <Eye className="mr-1 h-4 w-4" /> Detail
+                          </Link>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setSelectedPembatalan(pb)}
+                        >
+                          Proses
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -1033,19 +1084,20 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span className="flex flex-wrap items-center gap-2">
                 {selectedPengajuan?.kode_pengajuan}
                 <PcEskalasiBadge show={selectedPengajuan?.is_eskalasi} />
               </span>
               {selectedPengajuan && (
-                <Link
-                  href={`/petty-cash/pengajuan/${selectedPengajuan.id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Lengkap / Cetak <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/pengajuan/${selectedPengajuan.id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Lengkap / Cetak
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -1059,7 +1111,19 @@ export default function ApprovalPettyCashClient() {
           </DialogHeader>
 
           {selectedPengajuan && (
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
+              <PcBudgetInfoDialog
+                budgetId={selectedPengajuan.budget_id}
+                allocations={getPcBudgetSplit(selectedPengajuan)}
+                deletedBudgetName={selectedPengajuan.budget_name_snapshot}
+                companyCode={selectedPengajuan.company_code}
+                current={{
+                  docType: "pengajuan",
+                  id: selectedPengajuan.id,
+                  amount: pcBudgetCheckAmount("pengajuan", selectedPengajuan),
+                  amountLabel: "Pengajuan Ini",
+                }}
+              />
               <PcRequesterHistoryDialog
                 userId={selectedPengajuan.user_id}
                 requesterName={selectedPengajuan.users_with_profiles?.nama}
@@ -1075,9 +1139,8 @@ export default function ApprovalPettyCashClient() {
               companyCode={selectedPengajuan.company_code}
               site={selectedPengajuan.site}
               budgetName={getPcBudgetName(selectedPengajuan)}
-              budgetRemaining={
-                selectedPengajuan.petty_cash_budget?.current_budget
-              }
+              budgetRemaining={getPcBudgetRemaining(selectedPengajuan)}
+              budgetSplit={getPcBudgetSplit(selectedPengajuan)}
               budgetCheckAmount={pcBudgetCheckAmount(
                 "pengajuan",
                 selectedPengajuan,
@@ -1109,6 +1172,7 @@ export default function ApprovalPettyCashClient() {
                   items: selectedPengajuan.items,
                   attachments: selectedPengajuan.attachments,
                   budget_id: selectedPengajuan.budget_id,
+                  budget_allocations: selectedPengajuan.budget_allocations,
                 }}
                 processing={processingPengajuan}
                 onApprove={handleApprovePengajuan}
@@ -1127,7 +1191,7 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span className="flex flex-wrap items-center gap-2">
                 {selectedVoucher?.kode_voucher}
                 <PcEskalasiBadge
@@ -1135,13 +1199,14 @@ export default function ApprovalPettyCashClient() {
                 />
               </span>
               {selectedVoucher && (
-                <Link
-                  href={`/petty-cash/voucher/${selectedVoucher.id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Lengkap / Cetak <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/voucher/${selectedVoucher.id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Lengkap / Cetak
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -1158,7 +1223,22 @@ export default function ApprovalPettyCashClient() {
           </DialogHeader>
 
           {selectedVoucher && (
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
+              <PcBudgetInfoDialog
+                budgetId={selectedVoucher.budget_id}
+                allocations={getPcBudgetSplit(selectedVoucher)}
+                deletedBudgetName={selectedVoucher.budget_name_snapshot}
+                companyCode={selectedVoucher.company_code}
+                current={{
+                  docType: "voucher",
+                  id: selectedVoucher.id,
+                  amount: pcBudgetCheckAmount("voucher", selectedVoucher),
+                  amountLabel:
+                    selectedVoucher.status === "Approved"
+                      ? "Sisa Voucher Ini"
+                      : "Voucher Ini",
+                }}
+              />
               <PcRequesterHistoryDialog
                 userId={selectedVoucher.user_id}
                 requesterName={selectedVoucher.users_with_profiles?.nama}
@@ -1174,9 +1254,9 @@ export default function ApprovalPettyCashClient() {
               companyCode={selectedVoucher.company_code}
               site={selectedVoucher.site}
               budgetName={getPcBudgetName(selectedVoucher)}
-              budgetRemaining={
-                selectedVoucher.petty_cash_budget?.current_budget
-              }
+              budgetRemaining={getPcBudgetRemaining(selectedVoucher)}
+              budgetSplit={getPcBudgetSplit(selectedVoucher)}
+              budgetVoucherId={selectedVoucher.id}
               budgetCheckAmount={pcBudgetCheckAmount("voucher", selectedVoucher)}
               budgetCheckLabel={
                 selectedVoucher.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"
@@ -1200,6 +1280,7 @@ export default function ApprovalPettyCashClient() {
                 docLabel="Voucher"
                 kode={selectedVoucher.kode_voucher}
                 companyCode={selectedVoucher.company_code}
+                showBudget
                 paymentVoucherId={selectedVoucher.id}
                 editInitial={{
                   needed_date: selectedVoucher.needed_date,
@@ -1207,6 +1288,8 @@ export default function ApprovalPettyCashClient() {
                   notes: selectedVoucher.notes,
                   items: selectedVoucher.items,
                   attachments: selectedVoucher.attachments,
+                  budget_id: selectedVoucher.budget_id,
+                  budget_allocations: selectedVoucher.budget_allocations,
                   payment: pickPcPayment(selectedVoucher),
                 }}
                 processing={processingVoucher}
@@ -1226,16 +1309,17 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span>{selectedDeklarasi?.kode_deklarasi}</span>
               {selectedDeklarasi && (
-                <Link
-                  href={`/petty-cash/deklarasi/${selectedDeklarasi.id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Lengkap / Cetak <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/deklarasi/${selectedDeklarasi.id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Lengkap / Cetak
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -1314,16 +1398,17 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-2xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span>Selesaikan Pembayaran {selectedPayment?.kode_sub_voucher}</span>
               {selectedPayment && (
-                <Link
-                  href={`/petty-cash/sub-voucher/${selectedPayment.id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Lengkap / Cetak <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/sub-voucher/${selectedPayment.id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Lengkap / Cetak
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -1351,16 +1436,17 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span>Pengembalian {selectedPengembalian?.kode_pengembalian}</span>
               {selectedPengembalian && (
-                <Link
-                  href={`/petty-cash/sub-voucher/${selectedPengembalian.sub_voucher_id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Tarikan <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/sub-voucher/${selectedPengembalian.sub_voucher_id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Tarikan
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>
@@ -1388,19 +1474,20 @@ export default function ApprovalPettyCashClient() {
       >
         <DialogContent className="sm:max-w-lg max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <span>
                 Pembatalan{" "}
                 {selectedPembatalan?.petty_cash_pengajuan?.kode_pengajuan}
               </span>
               {selectedPembatalan && (
-                <Link
-                  href={`/petty-cash/pengajuan/${selectedPembatalan.pengajuan_id}`}
-                  target="_blank"
-                  className="text-xs font-normal text-primary hover:underline flex items-center gap-1"
-                >
-                  Detail Pengajuan <ExternalLink className="h-3 w-3" />
-                </Link>
+                <Button size="sm" asChild>
+                  <Link
+                    href={`/petty-cash/pengajuan/${selectedPembatalan.pengajuan_id}`}
+                    target="_blank"
+                  >
+                    <ExternalLink className="mr-2 h-4 w-4" /> Detail Pengajuan
+                  </Link>
+                </Button>
               )}
             </DialogTitle>
             <DialogDescription>

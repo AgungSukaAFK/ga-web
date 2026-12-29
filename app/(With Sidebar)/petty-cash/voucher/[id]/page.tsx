@@ -18,7 +18,11 @@
 
 "use client";
 
-import { getPcBudgetName } from "@/lib/pcBudget";
+import {
+  getPcBudgetName,
+  getPcBudgetRemaining,
+  getPcBudgetSplit,
+} from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -72,6 +76,7 @@ import {
 import { isMyApprovalTurn } from "@/lib/pcApprovalFlow";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
 import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
+import { PcBudgetInfoDialog } from "@/components/petty-cash/PcBudgetInfoDialog";
 import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
@@ -381,7 +386,16 @@ function VoucherDetailContent({ id }: { id: string }) {
                   onSaveStatus={handleAdminSave}
                   docLabel="Voucher"
                   showNeededDate
-                  showBudget
+                  budgetDoc={{
+                    docType: "voucher",
+                    id: doc.id,
+                    kode: doc.kode_voucher,
+                    companyCode: doc.company_code,
+                    total: Number(doc.total_amount),
+                    budget_id: doc.budget_id,
+                    budget_allocations: doc.budget_allocations,
+                  }}
+                  onBudgetSaved={load}
                   editInitial={{
                     needed_date: doc.needed_date,
                     week_of_month: doc.week_of_month,
@@ -407,6 +421,21 @@ function VoucherDetailContent({ id }: { id: string }) {
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <Badge className={statusColor}>{pcStatusLabel(doc.status)}</Badge>
             <PcEskalasiBadge show={doc.petty_cash_pengajuan?.is_eskalasi} />
+            <div className="ml-auto">
+              <PcBudgetInfoDialog
+                budgetId={doc.budget_id}
+                allocations={getPcBudgetSplit(doc)}
+                deletedBudgetName={doc.budget_name_snapshot}
+                companyCode={doc.company_code}
+                current={{
+                  docType: "voucher",
+                  id: doc.id,
+                  amount: pcBudgetCheckAmount("voucher", doc),
+                  amountLabel:
+                    doc.status === "Approved" ? "Sisa Voucher Ini" : "Voucher Ini",
+                }}
+              />
+            </div>
           </div>
           {pembatalanPending && (
             <p className="flex items-start gap-2 rounded-md border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-200">
@@ -430,7 +459,9 @@ function VoucherDetailContent({ id }: { id: string }) {
             companyCode={doc.company_code}
             site={doc.site}
             budgetName={getPcBudgetName(doc)}
-            budgetRemaining={doc.petty_cash_budget?.current_budget}
+            budgetRemaining={getPcBudgetRemaining(doc)}
+            budgetSplit={getPcBudgetSplit(doc)}
+            budgetVoucherId={doc.id}
             budgetCheckAmount={pcBudgetCheckAmount("voucher", doc)}
             budgetCheckLabel={doc.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"}
             penggunaBudgetName={doc.petty_cash_pengajuan?.pengguna_budget_nama}
@@ -563,9 +594,12 @@ function VoucherDetailContent({ id }: { id: string }) {
           {isMyTurn && (
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <PcApprovalActions
+                // Form "Edit & Setujui" mulai ulang kalau dokumennya berubah.
+                key={String(doc.updated_at)}
                 docLabel="Voucher"
                 kode={doc.kode_voucher}
                 companyCode={doc.company_code}
+                showBudget
                 paymentVoucherId={doc.id}
                 editInitial={{
                   needed_date: doc.needed_date,
@@ -573,6 +607,8 @@ function VoucherDetailContent({ id }: { id: string }) {
                   notes: doc.notes,
                   items: doc.items,
                   attachments: doc.attachments,
+                  budget_id: doc.budget_id,
+                  budget_allocations: doc.budget_allocations,
                   payment: pickPcPayment(doc),
                 }}
                 processing={processing}

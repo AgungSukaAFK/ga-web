@@ -17,9 +17,14 @@
 
 import { orIlikePattern } from "@/lib/supabase/search-filter";
 import { createClient } from "@/lib/supabase/client";
-import { PettyCashBudget, PettyCashBudgetHistory, Profile } from "@/type";
+import {
+  PcBudgetAllocation,
+  PettyCashBudget,
+  PettyCashBudgetHistory,
+  Profile,
+} from "@/type";
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
-import { sumMoney } from "@/lib/money";
+import { roundMoney, sumMoney } from "@/lib/money";
 
 const supabase = createClient();
 
@@ -71,10 +76,8 @@ export const fetchBudgets = async (
 };
 
 /**
- * Dipakai combobox pilih budget (Input Pengajuan otomatis / Edit & Setujui
- * approver) - `companyCode` opsional membatasi pilihan ke company dokumen
- * yang sedang diedit (approver tidak boleh salah pasang budget company
- * lain), kalau tidak diisi kembalikan semua budget aktif apa pun company-nya.
+ * Budget aktif, opsional dibatasi satu company. Pilihan budget di approval
+ * (PcBudgetAllocationEditor) sengaja lintas company, jadi tanpa filter.
  */
 export const fetchActiveBudgets = async (
   companyCode?: string | null,
@@ -342,4 +345,207 @@ export const deleteBudget = async (
   });
   if (error) throw error;
   return data;
+};
+
+export const fetchBudgetById = async (
+  budgetId: number,
+): Promise<PettyCashBudget | null> => {
+  const { data, error } = await supabase
+    .from("petty_cash_budget")
+    .select("*")
+    .eq("id", budgetId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as unknown as PettyCashBudget | null;
+};
+
+export const fetchBudgetsByIds = async (
+  ids: number[],
+): Promise<PettyCashBudget[]> => {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from("petty_cash_budget")
+    .select("*")
+    .in("id", ids);
+  if (error) throw error;
+  return (data ?? []) as unknown as PettyCashBudget[];
+};
+
+/** Jatah, pemakaian (tarikan), & saldo satu budget di sebuah Voucher. */
+export interface VoucherBudgetStatus {
+  budget_id: number;
+  name: string;
+  allocated: number;
+  used: number;
+  current_budget: number;
+}
+
+export const fetchVoucherBudgetStatus = async (
+  voucherId: number,
+): Promise<VoucherBudgetStatus[]> => {
+  const { data, error } = await supabase.rpc("pc_voucher_budget_status", {
+    p_voucher_id: voucherId,
+  });
+  if (error) throw error;
+  return ((data ?? []) as VoucherBudgetStatus[]).map((r) => ({
+    ...r,
+    allocated: Number(r.allocated),
+    used: Number(r.used),
+    current_budget: Number(r.current_budget),
+  }));
+};
+
+/**
+ * Admin mengganti/membagi budget Pengajuan/Voucher di status apa pun. Dana
+ * yang sudah ditarik ikut dipindah antar budget (admin_set_petty_cash_budget,
+ * 0036_petty_cash_multi_budget.sql).
+ */
+export const adminSetDocumentBudget = async (
+  docType: "pengajuan" | "voucher",
+  id: number,
+  allocations: { budget_id: number; amount: number }[],
+  reason: string,
+): Promise<void> => {
+  const { error } = await supabase.rpc("admin_set_petty_cash_budget", {
+    p_doc_type: docType,
+    p_id: id,
+    p_allocations: allocations,
+    p_reason: reason,
+  });
+  if (error) throw error;
+};
+
+/** Dokumen berjalan yang MASIH akan memotong sebuah budget (lihat fetchBudgetCommitments). */
+export interface BudgetCommitment {
+  docType: "pengajuan" | "voucher";
+  id: number;
+  kode: string;
+  status: string;
+  requesterName: string | null;
+  createdAt: string;
+  // Nominal yang belum memotong budget: total Pengajuan/Voucher In Approval,
+  // atau sisa belum ditarik Voucher Approved.
+  amount: number;
+}
+
+/**
+ * "Komitmen" sebuah budget - Pengajuan/Voucher yang belum memotong budget
+ * tapi kemungkinan besar akan memotongnya saat Tarik Dana. Dipakai dialog
+ * Info Budget di approval (PcBudgetInfoDialog.tsx) supaya approver bisa
+ * menganalisa apakah sisa budget masih cukup utk semua yang sedang antre.
+ *  - Pengajuan In Approval, atau Approved yang belum punya Voucher aktif
+ *    (kalau sudah, nominalnya dihitung lewat Voucher-nya - Voucher boleh
+ *    pakai budget lain kalau diganti approver Voucher).
+ *  - Voucher In Approval (total) / Approved (sisa belum ditarik, 0 kalau
+ *    sisanya sudah ditutup).
+ * Budget baru benar-benar dipotong saat Tarik Dana
+ * (create_petty_cash_sub_voucher), jadi tarikan yang sudah dibuat TIDAK
+ * dihitung lagi di sini. Dokumen multi budget dihitung sebesar jatah budget
+ * ini saja.
+ */
+export const fetchBudgetCommitments = async (
+  budgetId: number,
+): Promise<BudgetCommitment[]> => {
+  // Budget ini sbg budget utama, atau salah satu di pembagian dokumen.
+  const usesBudget = `budget_id.eq.${budgetId},budget_allocations.cs."[{\\"budget_id\\":${budgetId}}]"`;
+  const shareOf = (doc: {
+    total_amount: number;
+    budget_allocations?: PcBudgetAllocation[] | null;
+  }) =>
+    Number(
+      doc.budget_allocations
+        ? doc.budget_allocations.find((a) => a.budget_id === budgetId)?.amount
+        : doc.total_amount,
+    ) || 0;
+
+  const [pengajuanRes, voucherRes] = await Promise.all([
+    supabase
+      .from("petty_cash_pengajuan")
+      .select(
+        "id, kode_pengajuan, status, total_amount, budget_allocations, created_at, users_with_profiles:profiles!user_id(nama), petty_cash_voucher(id, status)",
+      )
+      .or(usesBudget)
+      .in("status", ["In Approval", "Approved"]),
+    supabase
+      .from("petty_cash_voucher")
+      .select(
+        "id, kode_voucher, status, total_amount, budget_allocations, closed_remainder, created_at, users_with_profiles:profiles!user_id(nama), petty_cash_sub_voucher(amount, status)",
+      )
+      .or(usesBudget)
+      .in("status", ["In Approval", "Approved"]),
+  ]);
+  if (pengajuanRes.error) throw pengajuanRes.error;
+  if (voucherRes.error) throw voucherRes.error;
+
+  const result: BudgetCommitment[] = [];
+
+  for (const pj of (pengajuanRes.data ?? []) as any[]) {
+    const vouchers: { status: string }[] = Array.isArray(pj.petty_cash_voucher)
+      ? pj.petty_cash_voucher
+      : pj.petty_cash_voucher
+        ? [pj.petty_cash_voucher]
+        : [];
+    const hasActiveVoucher = vouchers.some(
+      (v) => v.status !== "Rejected" && v.status !== "Dibatalkan",
+    );
+    if (pj.status === "Approved" && hasActiveVoucher) continue;
+    result.push({
+      docType: "pengajuan",
+      id: pj.id,
+      kode: pj.kode_pengajuan,
+      status: pj.status,
+      requesterName: pj.users_with_profiles?.nama ?? null,
+      createdAt: pj.created_at,
+      amount: shareOf(pj),
+    });
+  }
+
+  const vouchers = (voucherRes.data ?? []) as any[];
+  const splitUsed = new Map(
+    await Promise.all(
+      vouchers
+        .filter(
+          (v) =>
+            v.status === "Approved" && v.budget_allocations && !v.closed_remainder,
+        )
+        .map(async (v): Promise<[number, number]> => [
+          v.id,
+          (await fetchVoucherBudgetStatus(v.id)).find(
+            (s) => s.budget_id === budgetId,
+          )?.used ?? 0,
+        ]),
+    ),
+  );
+
+  for (const v of vouchers) {
+    let amount = shareOf(v);
+    if (v.status === "Approved") {
+      if (v.closed_remainder) continue;
+      const drawn = v.budget_allocations
+        ? roundMoney(splitUsed.get(v.id))
+        : sumMoney(
+            ((v.petty_cash_sub_voucher ?? []) as {
+              amount: number;
+              status: string;
+            }[])
+              .filter((sv) => sv.status !== "Dibatalkan")
+              .map((sv) => Number(sv.amount)),
+          );
+      amount = sumMoney([amount, -drawn]);
+    }
+    if (amount <= 0) continue;
+    result.push({
+      docType: "voucher",
+      id: v.id,
+      kode: v.kode_voucher,
+      status: v.status,
+      requesterName: v.users_with_profiles?.nama ?? null,
+      createdAt: v.created_at,
+      amount,
+    });
+  }
+
+  return result.sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
 };

@@ -21,6 +21,12 @@ import {
 } from "@/type";
 import { resolvePcAutoTemplate } from "@/services/pcApprovalTemplateService";
 import { resolveAutoBudget } from "@/services/pettyCashBudgetService";
+import {
+  getPcBudgetName,
+  PcBudgetRow,
+  toPcBudgetColumns,
+  validatePcBudgetRows,
+} from "@/lib/pcBudget";
 import { fetchPendingSubVouchers } from "@/services/pettyCashSubVoucherService";
 import {
   advanceApproval,
@@ -501,7 +507,7 @@ export const fetchPengajuanById = async (
     .select(
       `*, users_with_profiles:profiles!user_id(nama, email), petty_cash_budget(name, current_budget),
        petty_cash_pembatalan(*, processed_by_profile:profiles!processed_by(nama)),
-       petty_cash_voucher(id, kode_voucher, status, created_at, total_amount, budget_name_snapshot,
+       petty_cash_voucher(id, kode_voucher, status, created_at, total_amount, budget_id, budget_name_snapshot, budget_allocations,
          petty_cash_budget(name, current_budget),
          petty_cash_sub_voucher(id, kode_sub_voucher, amount, status, created_at))`,
     )
@@ -715,10 +721,9 @@ export interface EditPengajuanEdits {
   items: PettyCashPengajuanItem[];
   attachments: Attachment[];
   // Budget yang menanggung Pengajuan ini - approver boleh ganti dari yang
-  // auto-terisi (lihat komentar budget_id, PettyCashPengajuan di
-  // type/index.ts). undefined = tidak diubah (dipertahankan whatever yang
-  // sudah ada), beda dari null yang secara eksplisit melepas budget.
-  budget_id?: number | null;
+  // auto-terisi, atau membaginya ke beberapa budget (lib/pcBudget.ts).
+  // undefined = tidak diubah.
+  budgets?: PcBudgetRow[];
 }
 
 /**
@@ -741,16 +746,27 @@ export const editAndApprovePengajuanStep = async (
     | "attachments"
     | "kode_pengajuan"
     | "user_id"
+    | "budget_allocations"
+    | "budget_name_snapshot"
+    | "petty_cash_budget"
   >,
   userId: string,
   userName: string,
   edits: EditPengajuanEdits,
 ): Promise<void> => {
   const me = await getPcApproverIdentity(userId);
-  const result = buildEditAndApproveUpdate(pengajuan, me, userName);
+  const result = buildEditAndApproveUpdate(
+    { ...pengajuan, budget: getPcBudgetName(pengajuan) },
+    me,
+    userName,
+  );
   if (!result) throw new Error("Bukan giliran Anda untuk approve dokumen ini.");
 
   const totalAmount = sumMoney(edits.items.map((i) => i.subtotal));
+  if (edits.budgets) {
+    const budgetError = validatePcBudgetRows(edits.budgets, totalAmount);
+    if (budgetError) throw new Error(budgetError);
+  }
 
   const { data: updated, error } = await supabase
     .from("petty_cash_pengajuan")
@@ -764,7 +780,7 @@ export const editAndApprovePengajuanStep = async (
       items: edits.items,
       attachments: edits.attachments,
       total_amount: totalAmount,
-      budget_id: edits.budget_id,
+      ...(edits.budgets ? toPcBudgetColumns(edits.budgets) : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", pengajuan.id)

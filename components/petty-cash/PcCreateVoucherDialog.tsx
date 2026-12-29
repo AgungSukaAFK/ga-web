@@ -28,6 +28,7 @@ import { RichContentView } from "@/components/rich-content-view";
 import { parseRichValue } from "@/lib/rich-content";
 import { formatCurrency } from "@/lib/utils";
 import { toast } from "@/lib/toast";
+import { getPcBudgetName } from "@/lib/pcBudget";
 import { pickCurrentDoc } from "@/lib/pcChain";
 import {
   BankAccount,
@@ -146,10 +147,10 @@ export function PcCreateVoucherDialog({
                 <Building2 className="h-3.5 w-3.5" />
                 {pengajuan.department} · {pengajuan.company_code}
               </span>
-              {pengajuan.petty_cash_budget?.name && (
+              {getPcBudgetName(pengajuan) && (
                 <span className="inline-flex items-center gap-1">
                   <Wallet className="h-3.5 w-3.5" />
-                  {pengajuan.petty_cash_budget.name}
+                  {getPcBudgetName(pengajuan)}
                 </span>
               )}
             </div>

@@ -23,7 +23,11 @@
 
 "use client";
 
-import { getPcBudgetName } from "@/lib/pcBudget";
+import {
+  getPcBudgetName,
+  getPcBudgetRemaining,
+  getPcBudgetSplit,
+} from "@/lib/pcBudget";
 import { use, Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -63,6 +67,8 @@ import {
 } from "@/components/petty-cash/PcPembatalan";
 import { PcDocumentInfoPanel } from "@/components/petty-cash/PcDocumentInfoPanel";
 import { pcBudgetCheckAmount } from "@/components/petty-cash/PcBudgetWarning";
+import { getActiveDoc } from "@/lib/pcChain";
+import { PcBudgetInfoDialog } from "@/components/petty-cash/PcBudgetInfoDialog";
 import { PcRelatedDocs } from "@/components/petty-cash/PcRelatedDocs";
 import { PcApprovalActions } from "@/components/petty-cash/PcApprovalActions";
 import { PcAdminOverridePanel } from "@/components/petty-cash/PcAdminOverridePanel";
@@ -298,6 +304,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
       ? isMyApprovalTurn(doc.approvals, viewer)
       : false;
   const isOwner = viewer?.id === doc.user_id;
+  const activeVoucher = getActiveDoc(doc.petty_cash_voucher);
   // Pengajuan yang ditolak bisa diajukan ulang pemiliknya sbg Pengajuan baru
   // (form Input Pengajuan terisi dari dokumen ini, lihat ?ulang= di
   // InputPengajuanClient.tsx).
@@ -337,7 +344,29 @@ function PengajuanDetailContent({ id }: { id: string }) {
                   onSaveStatus={handleAdminSave}
                   docLabel="Pengajuan"
                   showNeededDate
-                  showBudget
+                  // Begitu ada Voucher aktif, budget yang berlaku ada di sana.
+                  budgetDoc={
+                    activeVoucher
+                      ? {
+                          docType: "voucher",
+                          id: activeVoucher.id,
+                          kode: activeVoucher.kode_voucher ?? "Voucher",
+                          companyCode: doc.company_code,
+                          total: Number(activeVoucher.total_amount),
+                          budget_id: activeVoucher.budget_id ?? null,
+                          budget_allocations: activeVoucher.budget_allocations,
+                        }
+                      : {
+                          docType: "pengajuan",
+                          id: doc.id,
+                          kode: doc.kode_pengajuan,
+                          companyCode: doc.company_code,
+                          total: Number(doc.total_amount),
+                          budget_id: doc.budget_id,
+                          budget_allocations: doc.budget_allocations,
+                        }
+                  }
+                  onBudgetSaved={load}
                   editInitial={{
                     needed_date: doc.needed_date,
                     week_of_month: doc.week_of_month,
@@ -363,6 +392,20 @@ function PengajuanDetailContent({ id }: { id: string }) {
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <Badge className={statusColor}>{pcStatusLabel(doc.status)}</Badge>
             <PcEskalasiBadge show={doc.is_eskalasi} />
+            <div className="ml-auto">
+              <PcBudgetInfoDialog
+                budgetId={doc.budget_id}
+                allocations={getPcBudgetSplit(doc)}
+                deletedBudgetName={doc.budget_name_snapshot}
+                companyCode={doc.company_code}
+                current={{
+                  docType: "pengajuan",
+                  id: doc.id,
+                  amount: pcBudgetCheckAmount("pengajuan", doc),
+                  amountLabel: "Pengajuan Ini",
+                }}
+              />
+            </div>
           </div>
           <PcPembatalanStatus pembatalan={doc.petty_cash_pembatalan} />
           <PcRelatedDocs
@@ -377,7 +420,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
             companyCode={doc.company_code}
             site={doc.site}
             budgetName={getPcBudgetName(doc)}
-            budgetRemaining={doc.petty_cash_budget?.current_budget}
+            budgetRemaining={getPcBudgetRemaining(doc)}
+            budgetSplit={getPcBudgetSplit(doc)}
             budgetCheckAmount={pcBudgetCheckAmount("pengajuan", doc)}
             penggunaBudgetName={doc.pengguna_budget_nama}
             neededDate={doc.needed_date}
@@ -394,6 +438,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
           {isMyTurn && (
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <PcApprovalActions
+                // Form "Edit & Setujui" mulai ulang kalau dokumennya berubah.
+                key={String(doc.updated_at)}
                 docLabel="Pengajuan"
                 kode={doc.kode_pengajuan}
                 companyCode={doc.company_code}
@@ -405,6 +451,7 @@ function PengajuanDetailContent({ id }: { id: string }) {
                   items: doc.items,
                   attachments: doc.attachments,
                   budget_id: doc.budget_id,
+                  budget_allocations: doc.budget_allocations,
                 }}
                 processing={processing}
                 onApprove={handleApprove}

@@ -258,7 +258,8 @@ function buildPettyCashItems(profile: NavProfile): NavItem[] {
       title: "Approval Petty Cash",
       url: "/petty-cash/approval",
       icon: CheckCheck,
-      visible: canApprovePc,
+      // GA ikut mengkonfirmasi pengembalian dana multi budget.
+      visible: canApprovePc || isGA,
     },
     {
       title: "Pengajuan Saya",
