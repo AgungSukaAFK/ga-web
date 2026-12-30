@@ -26,6 +26,14 @@ export const getLocalDateString = (date: Date = new Date()): string => {
 };
 
 /**
+ * Batas awal/akhir hari WIB dari nilai input type="date" ("YYYY-MM-DD") untuk
+ * filter kolom timestamptz. Tanpa offset, Postgres membacanya sebagai UTC
+ * sehingga dokumen jam 00.00-07.00 WIB masuk ke tanggal sebelumnya.
+ */
+export const wibDayStart = (day: string): string => `${day}T00:00:00+07:00`;
+export const wibDayEnd = (day: string): string => `${day}T23:59:59.999+07:00`;
+
+/**
  * ID acak N digit (default 7, artinya 1.000.000-9.999.999) - dipakai sebagai
  * primary key `id` dokumen Petty Cash (Pengajuan/Voucher/Deklarasi, lihat
  * createPettyCashPengajuan dkk. di services/pettyCash*Service.ts) SUPAYA

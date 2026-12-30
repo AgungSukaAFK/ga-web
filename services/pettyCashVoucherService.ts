@@ -129,8 +129,9 @@ export const generateVoucherCode = async (
     .from("petty_cash_voucher")
     .select("kode_voucher")
     .eq("company_code", prefix)
-    .gte("created_at", `${currentYear}-01-01T00:00:00Z`)
-    .lt("created_at", `${currentYear + 1}-01-01T00:00:00Z`)
+    // Tahun dibaca dari kodenya, BUKAN created_at: created_at UTC, jadi dokumen
+    // 1 Jan jam 00.00-07.00 WIB masih "tahun lalu" & nomornya bentrok terus.
+    .like("kode_voucher", `${prefix}/PC-VCR/%/${currentYearYY}/%`)
     // created_at, BUKAN id - id sekarang random (lihat generateRandomId,
     // lib/utils.ts), jadi tidak lagi berurutan sesuai waktu dibuat.
     .order("created_at", { ascending: false })

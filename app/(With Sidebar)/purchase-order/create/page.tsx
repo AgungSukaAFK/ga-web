@@ -944,7 +944,7 @@ function CreatePOPageContent() {
       notifyGAOnPOSubmit({
         actorId: currentUser.id,
         companyCode: userProfile?.company || "GMI",
-        kodePO: poForm.kode_po,
+        kodePO: newPo.kode_po,
         poId: newPo.id,
       });
 

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/client";
 import { computePoFinancials } from "@/lib/po-calc";
+import { wibDayStart, wibDayEnd } from "@/lib/utils";
 import { deriveReceiveDrivenStatus } from "@/lib/requesterReceipt";
 import {
   PoForBreakdown,
@@ -142,10 +143,10 @@ export const fetchPurchaseOrders = async (
     query = query.lte("total_price", Number(maxPrice));
   }
   if (startDate) {
-    query = query.gte("created_at", startDate);
+    query = query.gte("created_at", wibDayStart(startDate));
   }
   if (endDate) {
-    query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+    query = query.lte("created_at", wibDayEnd(endDate));
   }
 
   const paymentApprovalObject = `[{"userid": "${PAYMENT_VALIDATOR_USER_ID}", "status": "approved"}]`;
@@ -386,6 +387,18 @@ export const fetchMaterialRequestById = async (mrId: number) => {
   return data;
 };
 
+/** Ganti segmen bulan & tahun kode_po ({CO}/PO[/AST]/{BULAN}/{YY}/...). */
+const withPoCodePeriod = (kodePo: string, date: Date): string => {
+  const parts = kodePo.split("/");
+  const poIdx = parts.indexOf("PO");
+  if (poIdx === -1) return kodePo;
+  const monthIdx = parts[poIdx + 1] === "AST" ? poIdx + 2 : poIdx + 1;
+  if (parts.length < monthIdx + 4) return kodePo; // format tak dikenali
+  parts[monthIdx] = toRoman(date.getMonth() + 1);
+  parts[monthIdx + 1] = String(date.getFullYear()).slice(-2);
+  return parts.join("/");
+};
+
 export const generatePoCode = async (
   company_code: string,
   lokasi: string,
@@ -403,8 +416,9 @@ export const generatePoCode = async (
     .from("purchase_orders")
     .select("kode_po")
     .eq("company_code", prefix)
-    .gte("created_at", `${currentYear}-01-01T00:00:00Z`)
-    .lt("created_at", `${currentYear + 1}-01-01T00:00:00Z`)
+    // Tahun dibaca dari kodenya (bukan created_at yang UTC). "%" pertama juga
+    // mencakup segmen "AST" (PO Aset).
+    .like("kode_po", `${prefix}/PO/%/${currentYearYY}/%`)
     .order("id", { ascending: false })
     .limit(1)
     .single();
@@ -600,7 +614,11 @@ export const createPurchaseOrder = async (
   // benar dipakai direbut atomic di sini lewat next_document_number() (row
   // lock Postgres) SEBELUM insert pertama, supaya tidak pernah collide walau
   // segmen lokasinya beda.
-  const currentYear = new Date().getFullYear();
+  // Bulan & tahun di kode ikut diperbarui: form bisa dibuka 31 Des tapi baru
+  // disubmit 1 Jan, sedangkan nomor urutnya diambil dari counter tahun submit.
+  const submitDate = new Date();
+  const currentYear = submitDate.getFullYear();
+  payload.kode_po = withPoCodePeriod(payload.kode_po, submitDate);
   const claimNextPoNumber = async () => {
     const { data: seq, error: seqError } = await supabase.rpc(
       "next_document_number",

@@ -2,6 +2,7 @@
 
 import { unstable_cache, revalidateTag } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { wibDayStart, wibDayEnd } from "@/lib/utils";
 import {
   createAdminStorageClient,
   LEGACY_STORAGE_BUCKET,
@@ -298,13 +299,13 @@ export async function queryFileManagementAttachments(
     );
   }
   if (filters.startDate) {
-    const start = new Date(filters.startDate).getTime();
+    const start = new Date(wibDayStart(filters.startDate)).getTime();
     filtered = filtered.filter(
       (e) => e.uploadedAt && new Date(e.uploadedAt).getTime() >= start
     );
   }
   if (filters.endDate) {
-    const end = new Date(`${filters.endDate}T23:59:59.999Z`).getTime();
+    const end = new Date(wibDayEnd(filters.endDate)).getTime();
     filtered = filtered.filter(
       (e) => e.uploadedAt && new Date(e.uploadedAt).getTime() <= end
     );

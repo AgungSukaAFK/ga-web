@@ -85,6 +85,8 @@ import {
   cn,
   getCurrentApprover,
   formatAge,
+  wibDayStart,
+  wibDayEnd,
 } from "@/lib/utils";
 import { lineTotal } from "@/lib/money";
 import { PicPoPopover } from "@/components/pic-po-popover";
@@ -372,9 +374,9 @@ export default function MrManagementClient() {
         }
 
         if (statusFilter) query = query.eq("status", statusFilter);
-        if (startDate) query = query.gte("created_at", startDate);
+        if (startDate) query = query.gte("created_at", wibDayStart(startDate));
         if (endDate)
-          query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+          query = query.lte("created_at", wibDayEnd(endDate));
         if (departmentFilter) query = query.eq("department", departmentFilter);
         if (siteFilter) query = query.eq("tujuan_site", siteFilter);
         if (levelFilter) query = query.eq("level", levelFilter);
@@ -561,9 +563,9 @@ export default function MrManagementClient() {
         if (useFilters) {
           if (searchOrFilter) query = query.or(searchOrFilter);
           if (statusFilter) query = query.eq("status", statusFilter);
-          if (startDate) query = query.gte("created_at", startDate);
+          if (startDate) query = query.gte("created_at", wibDayStart(startDate));
           if (endDate)
-            query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+            query = query.lte("created_at", wibDayEnd(endDate));
           if (departmentFilter)
             query = query.eq("department", departmentFilter);
           if (siteFilter) query = query.eq("tujuan_site", siteFilter);

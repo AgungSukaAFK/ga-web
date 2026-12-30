@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { MaterialRequest, Order, Attachment, Profile, DeliveryType } from "@/type";
 import { removeAttachmentVps } from "./storageService";
 import { uploadAttachmentDirect } from "@/lib/uploadDirect";
+import { wibDayStart, wibDayEnd } from "@/lib/utils";
 import {
   PO_STATUS_PENDING_RECEIVE,
   PO_STATUS_PARTIAL_RECEIVE,
@@ -1340,10 +1341,10 @@ export const fetchMaterialRequests = async (
     query = query.eq("status", statusFilter);
   }
   if (startDate) {
-    query = query.gte("created_at", startDate);
+    query = query.gte("created_at", wibDayStart(startDate));
   }
   if (endDate) {
-    query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+    query = query.lte("created_at", wibDayEnd(endDate));
   }
 
   const { data, error, count } = await query

@@ -75,6 +75,8 @@ import {
   cn,
   getCurrentApprover,
   formatAge,
+  wibDayStart,
+  wibDayEnd,
 } from "@/lib/utils";
 import { lineTotal } from "@/lib/money";
 import { canCreateMr } from "@/lib/constants/mr";
@@ -414,9 +416,9 @@ export function MaterialRequestContent({
 
         if (statusFilter && statusFilter !== "all")
           query = query.eq("status", statusFilter);
-        if (startDate) query = query.gte("created_at", startDate);
+        if (startDate) query = query.gte("created_at", wibDayStart(startDate));
         if (endDate)
-          query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+          query = query.lte("created_at", wibDayEnd(endDate));
         if (departmentFilter && departmentFilter !== "all")
           query = query.eq("department", departmentFilter);
         if (siteFilter && siteFilter !== "all")
@@ -620,9 +622,9 @@ export function MaterialRequestContent({
           if (searchOrFilter) query = query.or(searchOrFilter);
           if (statusFilter && statusFilter !== "all")
             query = query.eq("status", statusFilter);
-          if (startDate) query = query.gte("created_at", startDate);
+          if (startDate) query = query.gte("created_at", wibDayStart(startDate));
           if (endDate)
-            query = query.lte("created_at", `${endDate}T23:59:59.999Z`);
+            query = query.lte("created_at", wibDayEnd(endDate));
           if (departmentFilter && departmentFilter !== "all")
             query = query.eq("department", departmentFilter);
           if (siteFilter && siteFilter !== "all")

@@ -11,6 +11,7 @@ import {
   fetchPosReadyForGaReceive,
 } from "./approvalService";
 import { isGADepartment } from "@/lib/constants/departments";
+import { getLocalDateString } from "@/lib/utils";
 import {
   PO_STATUS_PENDING_RECEIVE,
   PO_STATUS_PARTIAL_RECEIVE,
@@ -379,22 +380,24 @@ export const fetchDailyMrPoTrend = async (
   if (e1) throw e1;
   if (e2) throw e2;
 
+  // Kunci hari pakai tanggal LOKAL (sama dengan rentang dari dashboard) -
+  // toISOString() itu UTC, grafiknya jadi mundur sehari.
   const dayMap: Record<string, { mr: number; po: number }> = {};
   const cursor = new Date(startDate);
   cursor.setHours(0, 0, 0, 0);
   const endDay = new Date(endDate);
   endDay.setHours(0, 0, 0, 0);
   while (cursor <= endDay) {
-    dayMap[cursor.toISOString().slice(0, 10)] = { mr: 0, po: 0 };
+    dayMap[getLocalDateString(cursor)] = { mr: 0, po: 0 };
     cursor.setDate(cursor.getDate() + 1);
   }
 
   for (const row of mrRows || []) {
-    const key = new Date(row.created_at as string).toISOString().slice(0, 10);
+    const key = getLocalDateString(new Date(row.created_at as string));
     if (dayMap[key]) dayMap[key].mr += 1;
   }
   for (const row of poRows || []) {
-    const key = new Date(row.created_at as string).toISOString().slice(0, 10);
+    const key = getLocalDateString(new Date(row.created_at as string));
     if (dayMap[key]) dayMap[key].po += 1;
   }
 

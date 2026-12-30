@@ -6,6 +6,7 @@
 import type { SortColumnConfig } from "@/components/sortable-table-head";
 import type { createClient } from "@/lib/supabase/client";
 import { orIlikePattern } from "@/lib/supabase/search-filter";
+import { wibDayStart, wibDayEnd } from "@/lib/utils";
 import { PAYMENT_VALIDATOR_USER_ID } from "@/type/enum";
 
 // Kolom yang bisa di-sort lewat klik header tabel (key = nilai di URL).
@@ -75,8 +76,8 @@ export const applyPoFilters = (query: any, filters: PoListFilters) => {
   else if (assetType === "goods") result = result.eq("is_asset", false);
   if (minPrice) result = result.gte("total_price", Number(minPrice));
   if (maxPrice) result = result.lte("total_price", Number(maxPrice));
-  if (startDate) result = result.gte("created_at", startDate);
-  if (endDate) result = result.lte("created_at", `${endDate}T23:59:59.999Z`);
+  if (startDate) result = result.gte("created_at", wibDayStart(startDate));
+  if (endDate) result = result.lte("created_at", wibDayEnd(endDate));
 
   const paymentApprovalObject = `[{"userid": "${PAYMENT_VALIDATOR_USER_ID}", "status": "approved"}]`;
   if (payment === "paid") {
