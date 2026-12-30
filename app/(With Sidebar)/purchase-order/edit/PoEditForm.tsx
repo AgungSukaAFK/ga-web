@@ -5,7 +5,8 @@
 // - mode "admin" -> po-management/edit/[id] (Manajemen PO)
 // Fitur & perhitungan (PPN/PPH/DP, lampiran, PO Aset) sama persis di kedua
 // mode; mode admin cuma menambah kontrol khusus admin: ubah Status PO, ubah
-// status Jalur Approval, dan edit bebas nama/UoM item.
+// status Jalur Approval, edit bebas nama/UoM item, dan ubah segmen
+// departemen/lokasi pada kode PO.
 
 "use client";
 
@@ -46,9 +47,17 @@ import {
 import {
   applyMrSyncPlan,
   planMrSyncForPoEdit,
+  syncRenamedPoCodeToMr,
 } from "@/services/mrPoSyncService";
 import { formatDateWithTime, formatCurrency } from "@/lib/utils";
+import { getCodeIdentifierOptions } from "@/services/mrService";
 import { withAssetMarker } from "@/lib/poAssetMarker";
+import {
+  extractIdentifierFromMrCode,
+  getPoIdentifier,
+  renamePoInOrders,
+  withPoIdentifier,
+} from "@/lib/poCode";
 import { lineTotal, moneyEquals, roundMoney, sumMoney } from "@/lib/money";
 import { computePoFinancials, poSubtotal } from "@/lib/po-calc";
 import {
@@ -977,9 +986,29 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
       delete (payload as any).closed_remainder;
     }
 
+    // Kode PO cuma dikirim kalau memang diubah di form ini (departemen/lokasi
+    // atau penanda Aset), supaya tidak menimpa perubahan dari sesi lain.
+    const oldKodePo = originalAssetRef.current?.kode_po ?? poForm.kode_po;
+    const kodePoChanged = poForm.kode_po !== oldKodePo;
+    if (!kodePoChanged) delete payload.kode_po;
+
     setActionLoading(true);
     const toastId = toast.loading(`Memperbarui PO...`);
     try {
+      if (kodePoChanged) {
+        const { data: current, error: codeError } = await createClient()
+          .from("purchase_orders")
+          .select("kode_po")
+          .eq("id", poId)
+          .single();
+        if (codeError) throw codeError;
+        if (current.kode_po !== oldKodePo) {
+          throw new Error(
+            `Kode PO sudah diubah jadi ${current.kode_po} oleh pengguna lain. Muat ulang halaman lalu coba lagi.`,
+          );
+        }
+      }
+
       const approvalPlan =
         isAdmin && approvalBaselineRef.current && currentUser
           ? await planAdminPoApprovalUpdate(poId, {
@@ -1023,6 +1052,16 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
 
       await updatePurchaseOrder(poId, payload);
 
+      // Item MR menyimpan kode PO sebagai teks. Ganti dulu di rencana sync
+      // supaya status MR dihitung dengan kode baru.
+      if (kodePoChanged && mrSyncPlan) {
+        mrSyncPlan.orders = renamePoInOrders(
+          mrSyncPlan.orders,
+          oldKodePo,
+          poForm.kode_po,
+        );
+      }
+
       if (mrSyncPlan && currentUser) {
         try {
           await applyMrSyncPlan(mrSyncPlan, {
@@ -1038,6 +1077,16 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
         }
         if (mrSyncPlan.warnings.length) {
           toast.warning(mrSyncPlan.warnings.join(" "));
+        }
+      }
+
+      if (kodePoChanged && poForm.mr_id) {
+        try {
+          await syncRenamedPoCodeToMr(poForm.mr_id, oldKodePo, poForm.kode_po);
+        } catch (syncErr: any) {
+          toast.warning("PO tersimpan, tapi kode PO di item MR gagal diperbarui", {
+            description: syncErr.message,
+          });
         }
       }
 
@@ -1084,6 +1133,36 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
             },
           );
         }
+        // Ganti jenis PO sudah mencatat kode lama/barunya di atas; log ini
+        // untuk perubahan segmen departemen/lokasi.
+        const oldIdentifier = getPoIdentifier(oldKodePo);
+        const newIdentifier = getPoIdentifier(poForm.kode_po);
+        if (kodePoChanged && oldIdentifier !== newIdentifier) {
+          const description = `${actor} mengubah kode PO dari ${oldKodePo} menjadi ${poForm.kode_po}`;
+          const metadata = {
+            po_id: poId,
+            old_kode_po: oldKodePo,
+            new_kode_po: poForm.kode_po,
+          };
+          await logActivity(
+            currentUser.id,
+            "CHANGE_PO_CODE",
+            "purchase_order",
+            String(poId),
+            description,
+            metadata,
+          );
+          if (poForm.mr_id) {
+            await logActivity(
+              currentUser.id,
+              "CHANGE_PO_CODE",
+              "material_request",
+              String(poForm.mr_id),
+              description,
+              metadata,
+            );
+          }
+        }
         if (poForm.mr_id && changes.length > 0) {
           await logActivity(
             currentUser.id,
@@ -1102,7 +1181,10 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
     } catch (err: any) {
       toast.error("Gagal memperbarui PO", {
         id: toastId,
-        description: err.message,
+        description:
+          err.code === "23505" && kodePoChanged
+            ? `Kode PO ${poForm.kode_po} sudah dipakai PO lain.`
+            : err.message,
       });
     } finally {
       setActionLoading(false);
@@ -1263,6 +1345,25 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
   // PO dengan riwayat retur: item dikunci (DB juga menolak lewat trigger
   // guard_po_return) - perubahan barang lewat kartu Retur di detail PO.
   const itemsLockedByReturn = hasReturnLedger(poForm);
+  // Segmen departemen/lokasi pada kode PO (admin). Nilai yang tidak ada di
+  // daftar singkatan (data lama) tetap ditampilkan sebagai pilihan.
+  const poIdentifier = getPoIdentifier(poForm.kode_po);
+  const mrIdentifier = mrRef?.kode_mr
+    ? extractIdentifierFromMrCode(mrRef.kode_mr)
+    : undefined;
+  const originalKodePo = originalAssetRef.current?.kode_po ?? poForm.kode_po;
+  const identifierOptions = getCodeIdentifierOptions();
+  for (const value of [getPoIdentifier(originalKodePo), mrIdentifier]) {
+    if (value && !identifierOptions.some((o) => o.value === value)) {
+      identifierOptions.unshift({ value, label: value });
+    }
+  }
+  const handleIdentifierChange = (identifier: string) =>
+    setPoForm((prev) =>
+      prev
+        ? { ...prev, kode_po: withPoIdentifier(prev.kode_po, identifier) }
+        : null,
+    );
   const hasVendor = !!poForm.vendor_details?.vendor_id;
   const vendorTypeMissing = hasVendor && !poForm.vendor_details?.tipe_vendor;
   const purchasingTypes = Array.from(
@@ -1500,6 +1601,40 @@ export function PoEditForm({ poId, mode }: { poId: number; mode: PoEditMode }) {
                 </Badge>
               )}
             </div>
+            {isAdmin && poIdentifier !== null && (
+              <div className="mt-3 max-w-sm space-y-1">
+                <Label htmlFor="po-identifier">
+                  Departemen / Lokasi di Kode PO
+                </Label>
+                <Combobox
+                  id="po-identifier"
+                  data={identifierOptions}
+                  defaultValue={poIdentifier}
+                  onChange={handleIdentifierChange}
+                  disabled={actionLoading}
+                />
+                {mrIdentifier && mrIdentifier !== poIdentifier && (
+                  <p className="text-xs text-muted-foreground">
+                    Berbeda dengan kode MR ({mrIdentifier}).{" "}
+                    <button
+                      type="button"
+                      className="text-primary underline underline-offset-2"
+                      onClick={() => handleIdentifierChange(mrIdentifier)}
+                      disabled={actionLoading}
+                    >
+                      Samakan dengan MR
+                    </button>
+                  </p>
+                )}
+                {poForm.kode_po !== originalKodePo && (
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    Kode PO akan berubah dari {originalKodePo} menjadi{" "}
+                    {poForm.kode_po}. Dokumen yang sudah dicetak atau dikirim
+                    ke vendor masih memakai kode lama.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && (

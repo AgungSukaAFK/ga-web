@@ -44,6 +44,7 @@ const ACTION_LABELS: Record<string, string> = {
   REJECT_PO_VALIDATION: "Validasi Ditolak",
   CONVERT_PO_ITEM_BARANG: "Konversi Barang",
   CHANGE_PO_TYPE: "Jenis PO Diubah",
+  CHANGE_PO_CODE: "Kode PO Diubah",
   RECEIVE_GOODS: "Barang Diterima",
   UPDATE_PAYMENT_DP_BP: "Pembayaran Diubah",
   UPDATE_ITEM_STATUS: "Status Item Diubah",

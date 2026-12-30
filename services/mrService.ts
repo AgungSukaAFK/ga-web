@@ -102,6 +102,24 @@ export const getDeptAbbreviation = (department: string): string =>
   deptAbbreviations[department] || department;
 
 /**
+ * Pilihan segmen departemen/lokasi pada kode dokumen (untuk Edit PO).
+ * Singkatan yang sama (mis. "Human Resource(s)") cuma muncul sekali.
+ */
+export const getCodeIdentifierOptions = (): {
+  value: string;
+  label: string;
+}[] => {
+  const options = new Map<string, string>();
+  for (const [name, abbr] of [
+    ...Object.entries(deptAbbreviations),
+    ...Object.entries(lokasiAbbreviations),
+  ]) {
+    options.set(abbr, name === abbr ? abbr : `${abbr} - ${name}`);
+  }
+  return Array.from(options, ([value, label]) => ({ value, label }));
+};
+
+/**
  * Menghitung ulang kode_mr ketika departemen diubah.
  *
  * IDENTIFIER (bagian ke-5 kode_mr) hanya berbasis departemen untuk MR Head Office.

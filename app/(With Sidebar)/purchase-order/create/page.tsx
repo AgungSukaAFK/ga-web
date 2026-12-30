@@ -62,6 +62,7 @@ import { uploadAttachmentDirect } from "@/lib/uploadDirect";
 import { isMarketplaceVendor } from "@/type/enum";
 import { cn, formatCurrency, formatDateFriendly } from "@/lib/utils";
 import { withAssetMarker } from "@/lib/poAssetMarker";
+import { extractIdentifierFromMrCode } from "@/lib/poCode";
 import { notifyGAOnPOSubmit } from "@/lib/notifications/client";
 import { getAttachmentSizeError, getUploadErrorMessage } from "@/lib/attachments";
 import {
@@ -177,17 +178,6 @@ interface ExtendedPOItem extends POItem {
   description?: string;
   link?: string;
 }
-
-// Ambil segmen lokasi/departemen dari kode_mr (format
-// "{company}/MR/{bulan}/{tahun}/{identifier}/{urut}"), dipakai supaya
-// segmen lokasi kode_po PERSIS sama dengan kode_mr saat PO ditautkan ke MR -
-// lihat pemakaiannya di loadMRData.
-const extractIdentifierFromMrCode = (kodeMr: string): string | undefined => {
-  const parts = kodeMr.split("/");
-  const mrIdx = parts.indexOf("MR");
-  if (mrIdx === -1 || parts.length < mrIdx + 4) return undefined;
-  return parts[mrIdx + 3];
-};
 
 // --- KONFIGURASI PPH ---
 const PPH_OPTIONS = [

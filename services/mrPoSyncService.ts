@@ -35,6 +35,7 @@ import {
 } from "./mrService";
 import { PoForBreakdown, buildPoQtyBreakdown } from "./purchaseOrderService";
 import { hasReturnLedger } from "@/lib/poReturn";
+import { renamePoInOrders } from "@/lib/poCode";
 import { logActivity } from "./logService";
 
 const supabase = createClient();
@@ -441,6 +442,32 @@ export const applyMrSyncPlan = async (
       { effects: plan.effects },
     );
   }
+};
+
+/**
+ * Kode PO berubah (Edit PO: departemen/lokasi atau penanda Aset) -> perbarui
+ * kode yang tersimpan sebagai teks di item MR-nya. Membaca `orders` terbaru
+ * dan hanya menulis kalau masih ada kode lama.
+ */
+export const syncRenamedPoCodeToMr = async (
+  mrId: number,
+  oldKode: string,
+  newKode: string,
+) => {
+  const { data, error } = await supabase
+    .from("material_requests")
+    .select("orders")
+    .eq("id", mrId)
+    .single();
+  if (error || !data) throw new Error("Gagal mengambil data MR terkait.");
+  const orders: Order[] = Array.isArray(data.orders) ? data.orders : [];
+  const next = renamePoInOrders(orders, oldKode, newKode);
+  if (next.every((o, i) => o === orders[i])) return;
+  const { error: updateError } = await supabase
+    .from("material_requests")
+    .update({ orders: next })
+    .eq("id", mrId);
+  if (updateError) throw new Error(updateError.message);
 };
 
 // ==========================================
