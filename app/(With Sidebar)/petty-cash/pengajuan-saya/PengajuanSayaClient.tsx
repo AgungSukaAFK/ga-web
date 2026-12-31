@@ -18,6 +18,7 @@
 
 "use client";
 
+import { formatDay } from "@/lib/pcBudgetPeriod";
 import {
   getPcBudgetName,
   getPcBudgetRemaining,
@@ -124,6 +125,7 @@ import { PcCreateVoucherDialog } from "@/components/petty-cash/PcCreateVoucherDi
 import {
   PcTarikDanaDialog,
   canDrawVoucher,
+  getVoucherDrawStart,
   drawnOf,
 } from "@/components/petty-cash/PcTarikDanaDialog";
 import {
@@ -622,10 +624,11 @@ export default function PengajuanSayaClient() {
     selectedVoucher &&
     canDrawVoucher(selectedVoucher, selectedPengajuan?.petty_cash_pembatalan)
   ) {
+    const drawFrom = getVoucherDrawStart(selectedVoucher);
     nextSteps.push({
       hint: `Voucher disetujui - sisa ${formatCurrency(
         sumMoney([selectedVoucher.total_amount, -drawnOf(selectedVoucher)]),
-      )} bisa ditarik.`,
+      )} bisa ditarik${drawFrom ? ` mulai ${formatDay(drawFrom)}` : ""}.`,
       action: (
         <Button key="tarik" onClick={() => setDrawTarget(selectedVoucher)}>
           <Wallet /> Tarik Dana

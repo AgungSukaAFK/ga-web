@@ -100,11 +100,21 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { canEscalatePettyCash } from "@/lib/constants/departments";
 import {
-  getSelectableWeeksOfCurrentMonth,
-  getWeekOfMonth,
+  formatSelectableWeek,
+  getEarliestNeededDate,
+  getSelectableWeeks,
 } from "@/lib/weekOfMonth";
+import {
+  getBudgetYear,
+  getWeekStart,
+} from "@/lib/pcBudgetPeriod";
+import {
+  PcWeekBudgetWarning,
+  useBudgetWeekOutlook,
+} from "@/components/petty-cash/PcWeekBudgetWarning";
 import { cn, formatCurrency, getLocalDateString } from "@/lib/utils";
 import { lineTotal, sumMoney } from "@/lib/money";
+import { getAvailableBudget } from "@/lib/pcBudget";
 import {
   Loader2,
   Send,
@@ -117,19 +127,6 @@ import {
   Siren,
   Trash2,
 } from "lucide-react";
-
-// Default value "Minggu ke-" = minggu SETELAH minggu tempat Tanggal
-// Dibutuhkan jatuh (bukan minggu yang sama) - cuma nilai default yang
-// otomatis mengikuti tanggal, requester tetap bebas mengubahnya manual
-// lewat Select di bawah (lihat weekManuallySet).
-const getDefaultWeekForDate = (dateStr: string): number | "" => {
-  const weeks = getSelectableWeeksOfCurrentMonth();
-  if (weeks.length === 0) return "";
-  const date = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return weeks[0];
-  const candidate = getWeekOfMonth(date) + 1;
-  return Math.min(Math.max(candidate, weeks[0]), weeks[weeks.length - 1]);
-};
 
 export default function InputPengajuanClient() {
   const notesEditorRef = useRef<RichMentionEditorHandle>(null);
@@ -150,38 +147,26 @@ export default function InputPengajuanClient() {
   const canEscalate = canEscalatePettyCash(profile);
   const [isEskalasi, setIsEskalasi] = useState(false);
 
-  const [neededDate, setNeededDate] = useState(getLocalDateString());
-  // Batas bawah "Tanggal Dibutuhkan" - HARI INI menurut jam lokal device
-  // requester (bukan UTC/server), lihat komentar getLocalDateString
-  // (lib/utils.ts). Dicek ulang tiap menit supaya kalau form ini dibiarkan
-  // terbuka lewat tengah malam lokal, batasnya otomatis maju ke hari
-  // berikutnya tanpa perlu refresh halaman.
-  const [minDate, setMinDate] = useState(getLocalDateString());
+  // Paling cepat Senin minggu depan (lihat lib/weekOfMonth.ts). Dicek ulang
+  // tiap menit supaya form yang dibiarkan terbuka melewati pergantian minggu
+  // ikut maju tanpa refresh halaman.
+  const [minDate, setMinDate] = useState(() => getEarliestNeededDate());
+  const [neededDate, setNeededDate] = useState(minDate);
   useEffect(() => {
     const interval = setInterval(
-      () => setMinDate(getLocalDateString()),
+      () => setMinDate(getEarliestNeededDate()),
       60_000,
     );
     return () => clearInterval(interval);
   }, []);
-  // Kalau tengah malam lokal lewat sementara form ini terbuka, tanggal yang
-  // sudah dipilih requester ikut jadi backdate - majukan otomatis ke hari
-  // baru daripada baru ketahuan pas submit.
   useEffect(() => {
     setNeededDate((prev) => (prev < minDate ? minDate : prev));
   }, [minDate]);
-  const selectableWeeks = getSelectableWeeksOfCurrentMonth();
-  const [weekOfMonth, setWeekOfMonth] = useState<number | "">(() =>
-    getDefaultWeekForDate(getLocalDateString()),
+  // Minggu selalu mengikuti tanggal; memilih minggu memindahkan tanggalnya.
+  const selectableWeeks = getSelectableWeeks(neededDate);
+  const selectedWeek = selectableWeeks.find(
+    (w) => w.start === getWeekStart(neededDate),
   );
-  // Requester bisa ganti manual weekOfMonth-nya kapan saja lewat Select di
-  // bawah - begitu disentuh, berhenti auto-update walau neededDate berubah
-  // lagi, supaya pilihan manual tidak ketiban ulang oleh default.
-  const [weekManuallySet, setWeekManuallySet] = useState(false);
-  useEffect(() => {
-    if (weekManuallySet) return;
-    setWeekOfMonth(getDefaultWeekForDate(neededDate));
-  }, [neededDate, weekManuallySet]);
   const [notes, setNotes] = useState("");
   // Pengguna Budget - default requester sendiri, lihat PcPenggunaBudgetField.
   const [penggunaIsSelf, setPenggunaIsSelf] = useState(true);
@@ -248,10 +233,22 @@ export default function InputPengajuanClient() {
   );
   useEffect(() => {
     if (!profile?.department || !profile?.company) return;
-    resolveAutoBudget(profile.department, profile.lokasi ?? null, profile.company)
-      .then(setResolvedBudget)
-      .catch(() => setResolvedBudget(null));
-  }, [profile?.department, profile?.lokasi, profile?.company]);
+    let active = true;
+    resolveAutoBudget(
+      profile.department,
+      profile.lokasi ?? null,
+      profile.company,
+      neededDate,
+    )
+      .then((b) => active && setResolvedBudget(b))
+      .catch(() => active && setResolvedBudget(null));
+    return () => {
+      active = false;
+    };
+  }, [profile?.department, profile?.lokasi, profile?.company, neededDate]);
+  // Kondisi budget di minggu tujuan, termasuk antrean dokumen lain.
+  const { outlook: weekOutlook, failed: weekOutlookFailed } =
+    useBudgetWeekOutlook(resolvedBudget?.id, neededDate);
 
   const isLourdes = profile?.company === "LOURDES";
   // COA (GMI/GIS) yang berlaku utk SELURUH pengajuan ini - cuma dipilih
@@ -264,6 +261,14 @@ export default function InputPengajuanClient() {
     ? lourdesCoa
     : ((profile?.company as "GMI" | "GIS" | undefined) ?? null);
   const totalAmount = sumMoney(items.map((it) => it.subtotal));
+  const weekShort =
+    !!weekOutlook &&
+    (weekOutlook.available <= 0 || totalAmount > weekOutlook.available);
+  const weekRemainingText = weekOutlook
+    ? formatCurrency(Math.max(0, weekOutlook.available))
+    : weekOutlookFailed
+      ? "Gagal dimuat"
+      : "-";
 
   // Terapkan Template Pengajuan (?template=<id>, lihat
   // PettyCashPengajuanTemplateClient.tsx) - `coa` tiap item template
@@ -404,12 +409,10 @@ export default function InputPengajuanClient() {
   };
 
   const handleSubmit = async () => {
-    // Dicek ulang pakai jam lokal SAAT INI (bukan minDate yang bisa sedikit
-    // basi kalau interval-nya belum tick) - jaga-jaga tab dibiarkan terbuka
-    // lewat tengah malam lokal persis saat submit.
-    if (neededDate < getLocalDateString()) {
+    // Dicek ulang pakai jam SAAT INI (minDate bisa telat sampai semenit).
+    if (neededDate < getEarliestNeededDate()) {
       return toast.error(
-        "Tanggal Dibutuhkan tidak boleh tanggal yang sudah lewat.",
+        "Tanggal Dibutuhkan paling cepat minggu depan - minggu ini dan yang sudah lewat tidak bisa dipilih.",
       );
     }
     if (isLourdes && !lourdesCoa) {
@@ -428,9 +431,6 @@ export default function InputPengajuanClient() {
       return toast.error(
         "Setiap barang wajib punya company (GMI/GIS) - lengkapi dulu baris yang belum dipilih.",
       );
-    }
-    if (!weekOfMonth) {
-      return toast.error("Pilih minggu ke berapa dana ini dibutuhkan.");
     }
     if (!penggunaIsSelf && !penggunaBudget) {
       return toast.error(
@@ -453,7 +453,6 @@ export default function InputPengajuanClient() {
           company_code: profile.company,
           department: profile.department,
           needed_date: neededDate,
-          week_of_month: weekOfMonth,
           site: profile.lokasi ?? null,
           pengguna_budget:
             !penggunaIsSelf && penggunaBudget
@@ -483,8 +482,7 @@ export default function InputPengajuanClient() {
     }
   };
 
-  // Nilai "YYYY-MM-DD" diparse sebagai jam lokal (bukan UTC), sama dengan
-  // getDefaultWeekForDate di atas.
+  // Nilai "YYYY-MM-DD" diparse sebagai jam lokal (bukan UTC) utk DatePicker.
   const neededDateValue = new Date(`${neededDate}T00:00:00`);
   const minDateValue = new Date(`${minDate}T00:00:00`);
   const calendarEndMonth = new Date(minDateValue.getFullYear() + 1, 11, 1);
@@ -517,8 +515,8 @@ export default function InputPengajuanClient() {
     {
       id: "minggu",
       label: "Minggu ke-",
-      status: weekOfMonth ? "done" : "todo",
-      value: weekOfMonth ? `Minggu ke-${weekOfMonth}` : undefined,
+      status: selectedWeek ? "done" : "todo",
+      value: selectedWeek ? `Minggu ke-${selectedWeek.no}` : undefined,
       targetId: "pc-field-minggu",
     },
     {
@@ -643,11 +641,27 @@ export default function InputPengajuanClient() {
                   : "-"}
               </span>
             </div>
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="text-muted-foreground">
+                Sisa budget minggu tujuan
+              </span>
+              <span
+                className={cn(
+                  "font-medium tabular-nums",
+                  weekShort && "text-amber-700 dark:text-amber-400",
+                )}
+              >
+                {weekRemainingText}
+              </span>
+            </div>
             <PcBudgetWarning
               amount={totalAmount}
-              budgetRemaining={resolvedBudget?.current_budget}
+              budgetRemaining={
+                resolvedBudget && getAvailableBudget(resolvedBudget)
+              }
               budgetName={resolvedBudget?.name}
             />
+            <PcWeekBudgetWarning amount={totalAmount} outlook={weekOutlook} />
           </div>
         ),
       }}
@@ -774,8 +788,8 @@ export default function InputPengajuanClient() {
               disabled
               value={
                 resolvedBudget
-                  ? `${resolvedBudget.name} (Sisa ${formatCurrency(resolvedBudget.current_budget)})`
-                  : "Belum ada budget aktif untuk departemen ini"
+                  ? `${resolvedBudget.name} ${resolvedBudget.year} (Sisa ${formatCurrency(resolvedBudget.current_budget)})`
+                  : `Belum ada budget ${getBudgetYear(neededDate)} yang aktif untuk departemen ini`
               }
             />
           </div>
@@ -854,7 +868,8 @@ export default function InputPengajuanClient() {
               endMonth={calendarEndMonth}
             />
             <p className="text-xs text-muted-foreground">
-              Tanggal yang sudah lewat tidak bisa dipilih.
+              Paling cepat minggu depan. Minggu ke- otomatis mengikuti tanggal
+              ini.
             </p>
           </div>
           <div
@@ -863,13 +878,12 @@ export default function InputPengajuanClient() {
           >
             <Label className="flex items-center gap-1.5">
               <CalendarClock className="h-3.5 w-3.5" />
-              Minggu ke- (bulan ini) <span className="text-red-500">*</span>
+              Minggu ke- <span className="text-red-500">*</span>
             </Label>
             <SearchableSelect
-              value={weekOfMonth ? String(weekOfMonth) : ""}
-              onValueChange={(val) => {
-                setWeekOfMonth(Number(val));
-                setWeekManuallySet(true);
+              value={selectedWeek?.start ?? ""}
+              onValueChange={(start) => {
+                if (start && start !== selectedWeek?.start) setNeededDate(start);
               }}
             >
               <SearchableSelectTrigger>
@@ -877,16 +891,33 @@ export default function InputPengajuanClient() {
               </SearchableSelectTrigger>
               <SearchableSelectContent>
                 {selectableWeeks.map((w) => (
-                  <SearchableSelectItem key={w} value={String(w)}>
-                    Minggu ke-{w}
+                  <SearchableSelectItem key={w.start} value={w.start}>
+                    {formatSelectableWeek(w)}
                   </SearchableSelectItem>
                 ))}
               </SearchableSelectContent>
             </SearchableSelect>
             <p className="text-xs text-muted-foreground">
-              Hanya minggu ini atau minggu berikutnya di bulan berjalan -
-              minggu yang sudah lewat tidak bisa dipilih.
+              Minggu Senin-Minggu, sama dengan pembagian budget mingguan. Minggu
+              ini dan yang sudah lewat tidak bisa dipilih; di akhir bulan
+              otomatis lanjut ke minggu pertama bulan berikutnya.
             </p>
+            {weekOutlook && (
+              <p
+                className={cn(
+                  "flex items-center gap-1 text-xs",
+                  weekShort
+                    ? "font-medium text-amber-700 dark:text-amber-400"
+                    : "text-muted-foreground",
+                )}
+              >
+                {weekShort && <AlertTriangle className="h-3 w-3 shrink-0" />}
+                Sisa budget minggu tersebut {weekRemainingText} dari{" "}
+                {formatCurrency(weekOutlook.limit)}
+                {weekShort &&
+                  (weekOutlook.available <= 0 ? " - habis" : " - tidak cukup")}
+              </p>
+            )}
           </div>
 
           <div

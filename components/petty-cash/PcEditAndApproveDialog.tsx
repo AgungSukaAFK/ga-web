@@ -26,13 +26,6 @@ import {
 } from "@/components/rich-mention-editor";
 import { parseRichValue, stringifyRichContent } from "@/lib/rich-content";
 import {
-  SearchableSelect,
-  SearchableSelectTrigger,
-  SearchableSelectValue,
-  SearchableSelectContent,
-  SearchableSelectItem,
-} from "@/components/ui/searchable-select";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -58,19 +51,19 @@ import {
   PettyCashPengajuanItem,
 } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
+import { getWeekOfMonth } from "@/lib/weekOfMonth";
 import { sumMoney } from "@/lib/money";
 import {
   buildPcBudgetRows,
   PcBudgetRow,
   validatePcBudgetRows,
 } from "@/lib/pcBudget";
+import type { BudgetDocRef } from "@/services/pettyCashBudgetService";
 import { PcBudgetAllocationEditor } from "@/components/petty-cash/PcBudgetAllocationEditor";
 import { fetchVoucherOwnerBankAccounts } from "@/services/pettyCashVoucherService";
 import { EMPTY_PC_PAYMENT, validatePcPayment } from "@/lib/pcPayment";
 import { PcPaymentMethodField } from "@/components/petty-cash/PcPaymentMethodField";
 import { Loader2, X, PencilLine } from "lucide-react";
-
-const WEEK_OPTIONS = [1, 2, 3, 4, 5];
 
 export interface PcEditAndApproveEdits {
   needed_date?: string;
@@ -90,11 +83,14 @@ interface PcEditAndApproveDialogProps {
   onOpenChange: (open: boolean) => void;
   docLabel: string; // "Pengajuan" | "Voucher" | "Deklarasi"
   kode: string;
+  department?: string; // departemen dokumen, utk mengutamakan budget-nya
   companyCode: string; // dipakai nentuin coaMode/lockedCoa sama seperti saat dokumen dibuat
   showNeededDate?: boolean; // false utk Deklarasi (tidak punya needed_date)
   // true utk Pengajuan & Voucher - approver boleh ganti Budget atau
   // menambah budget lain. Deklarasi tidak punya budget sendiri.
   showBudget?: boolean;
+  /** Wajib kalau showBudget - dokumen yang budget-nya dibagi. */
+  budgetDoc?: BudgetDocRef;
   // Id Voucher - diisi HANYA utk docLabel "Voucher", menampilkan field
   // Metode Pencairan (rekening dimuat dari pemilik Voucher ini).
   paymentVoucherId?: number;
@@ -117,8 +113,10 @@ export function PcEditAndApproveDialog({
   docLabel,
   kode,
   companyCode,
+  department,
   showNeededDate = true,
   showBudget = false,
+  budgetDoc,
   paymentVoucherId,
   initial,
   onSubmit,
@@ -129,9 +127,6 @@ export function PcEditAndApproveDialog({
     initial.needed_date
       ? new Date(initial.needed_date).toISOString().split("T")[0]
       : getLocalDateString(),
-  );
-  const [weekOfMonth, setWeekOfMonth] = useState<number | null>(
-    initial.week_of_month ?? null,
   );
   const [notes, setNotes] = useState(initial.notes ?? "");
   const notesEditorRef = useRef<RichMentionEditorHandle>(null);
@@ -188,6 +183,8 @@ export function PcEditAndApproveDialog({
 
   const handleSubmit = async () => {
     if (items.length === 0) return toast.error("Minimal harus ada 1 barang.");
+    if (showNeededDate && !neededDate)
+      return toast.error("Tanggal Dibutuhkan wajib diisi.");
     if (items.some((it) => !it.part_name.trim()))
       return toast.error("Nama barang wajib diisi untuk semua baris.");
     if (items.some((it) => !it.qty || it.qty <= 0))
@@ -215,7 +212,9 @@ export function PcEditAndApproveDialog({
     try {
       await onSubmit({
         needed_date: showNeededDate ? neededDate : undefined,
-        week_of_month: showNeededDate ? weekOfMonth : initial.week_of_month,
+        week_of_month: showNeededDate
+          ? getWeekOfMonth(neededDate)
+          : initial.week_of_month,
         notes: notes.trim() || null,
         items,
         attachments,
@@ -259,21 +258,13 @@ export function PcEditAndApproveDialog({
               </div>
               <div className="space-y-2">
                 <Label>Minggu ke-</Label>
-                <SearchableSelect
-                  value={weekOfMonth ? String(weekOfMonth) : ""}
-                  onValueChange={(val) => setWeekOfMonth(Number(val))}
-                >
-                  <SearchableSelectTrigger>
-                    <SearchableSelectValue placeholder="Pilih minggu" />
-                  </SearchableSelectTrigger>
-                  <SearchableSelectContent>
-                    {WEEK_OPTIONS.map((w) => (
-                      <SearchableSelectItem key={w} value={String(w)}>
-                        Minggu ke-{w}
-                      </SearchableSelectItem>
-                    ))}
-                  </SearchableSelectContent>
-                </SearchableSelect>
+                <Input
+                  readOnly
+                  disabled
+                  value={
+                    neededDate ? `Minggu ke-${getWeekOfMonth(neededDate)}` : "-"
+                  }
+                />
               </div>
             </div>
           )}
@@ -319,12 +310,15 @@ export function PcEditAndApproveDialog({
           </div>
 
           {/* Setelah Daftar Barang: total yang dibagi ikut barangnya. */}
-          {showBudget && (
+          {showBudget && budgetDoc && (
             <PcBudgetAllocationEditor
               value={budgets}
               onChange={setBudgets}
               total={totalAmount}
               companyCode={companyCode}
+              department={department}
+              neededDate={neededDate || getLocalDateString()}
+              doc={budgetDoc}
               disabled={submitting}
             />
           )}

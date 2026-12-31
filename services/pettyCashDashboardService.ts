@@ -14,6 +14,7 @@
 // cuma MEMBACA status mentah lalu menyimpulkan satu "Status Utama" per
 // rantai Pengajuan.
 
+import { formatDay, getJakartaToday, getWeekStart } from "@/lib/pcBudgetPeriod";
 import { formatCurrency } from "@/lib/utils";
 import { sumMoney } from "@/lib/money";
 import {
@@ -381,7 +382,14 @@ export const buildActionItems = (
       ctaLabel = "Ajukan Voucher";
       ctaHref = "/petty-cash/pengajuan-voucher";
     } else if (status.key === "menunggu_tarik_dana") {
-      ctaLabel = "Tarik Dana";
+      const neededDate = pickCurrentDoc(pengajuan.petty_cash_voucher)?.needed_date;
+      const start = neededDate
+        ? getWeekStart(String(neededDate).slice(0, 10))
+        : null;
+      ctaLabel =
+        start && start > getJakartaToday()
+          ? `Tarik Dana mulai ${formatDay(start)}`
+          : "Tarik Dana";
       ctaHref = "/petty-cash/pengajuan-voucher";
     } else if (status.key === "menunggu_ajukan_deklarasi") {
       ctaLabel = "Ajukan Deklarasi";

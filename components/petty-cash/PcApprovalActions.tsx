@@ -29,16 +29,19 @@ import {
   PcPaymentInfo,
   PettyCashPengajuanItem,
 } from "@/type";
+import type { BudgetDocRef } from "@/services/pettyCashBudgetService";
 import { CheckCircle2, Loader2, PencilLine, XCircle } from "lucide-react";
 
 interface PcApprovalActionsProps {
   docLabel: string;
   kode: string;
   companyCode: string;
+  /** Departemen dokumen - budget-nya diutamakan di Edit & Setujui. */
+  department?: string;
   showNeededDate?: boolean;
-  // true utk Pengajuan & Voucher - lihat komentar showBudget di
+  // Diisi utk Pengajuan & Voucher (budget bisa diubah) - lihat komentar showBudget di
   // PcEditAndApproveDialog.tsx.
-  showBudget?: boolean;
+  budgetDoc?: BudgetDocRef;
   // Diisi HANYA utk docLabel "Voucher" - lihat paymentVoucherId di
   // PcEditAndApproveDialog.tsx.
   paymentVoucherId?: number;
@@ -62,8 +65,9 @@ export function PcApprovalActions({
   docLabel,
   kode,
   companyCode,
+  department,
   showNeededDate = true,
-  showBudget = false,
+  budgetDoc,
   paymentVoucherId,
   editInitial,
   processing,
@@ -148,8 +152,10 @@ export function PcApprovalActions({
         docLabel={docLabel}
         kode={kode}
         companyCode={companyCode}
+        department={department}
         showNeededDate={showNeededDate}
-        showBudget={showBudget}
+        showBudget={!!budgetDoc}
+        budgetDoc={budgetDoc}
         paymentVoucherId={paymentVoucherId}
         initial={editInitial}
         onSubmit={onEditAndApprove}

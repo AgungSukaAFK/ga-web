@@ -9,13 +9,19 @@
 //    (fetchBudgetCommitments) + dokumen ini -> proyeksi sisa,
 //  - daftar antrean tsb (link ke detail),
 //  - mutasi terakhir budget (+ riwayat lengkap lewat BudgetHistoryDialog),
-//  - budget aktif lain, lintas company (approver boleh ganti/menambah budget
+//  - budget aktif lain di company yang sama, departemen dokumen paling atas
+//    (approver boleh ganti/menambah budget
 //    lewat "Edit & Setujui").
 // Dokumen multi budget: pilih budget yang mau dilihat di atas dialog.
 // Data diambil lazy, dimuat ulang tiap dialog dibuka (angkanya cepat basi).
 
 "use client";
 
+import {
+  BudgetWeekOutlook,
+  formatWeekRange,
+  getDrawDate,
+} from "@/lib/pcBudgetPeriod";
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -45,8 +51,10 @@ import {
   fetchActiveBudgets,
   fetchBudgetById,
   fetchBudgetCommitments,
+  fetchBudgetWeekOutlooks,
 } from "@/services/pettyCashBudgetService";
 import { loadPcBudgetHistory } from "@/lib/pcBudgetHistory";
+import { getAvailableBudget, isSameDepartment } from "@/lib/pcBudget";
 import { sumMoney } from "@/lib/money";
 import { cn, formatCurrency } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -75,11 +83,13 @@ interface PcBudgetInfoDialogProps {
   // utk pesan kalau budget_id sudah null.
   deletedBudgetName?: string | null;
   companyCode: string;
+  department?: string;
+  neededDate: string | Date;
   current: {
     docType: "pengajuan" | "voucher";
     id: number;
-    // Nominal dokumen ini yang masih akan memotong budget
-    // (pcBudgetCheckAmount) - null = sudah tidak memotong apa-apa lagi.
+    // Nominal dokumen ini yang masih akan ditarik (pcBudgetCheckAmount) -
+    // null = sudah tidak menarik apa-apa lagi.
     amount: number | null;
     amountLabel?: string;
   };
@@ -90,6 +100,7 @@ interface LoadedData {
   commitments: BudgetCommitment[];
   history: BudgetHistoryEntry[];
   otherBudgets: PettyCashBudget[];
+  weekOutlooks: Map<number, BudgetWeekOutlook>;
 }
 
 function SummaryCard({
@@ -137,6 +148,8 @@ export function PcBudgetInfoDialog({
   allocations,
   deletedBudgetName,
   companyCode,
+  department,
+  neededDate,
   current,
 }: PcBudgetInfoDialogProps) {
   const [open, setOpen] = useState(false);
@@ -158,19 +171,27 @@ export function PcBudgetInfoDialog({
         budgetId
           ? loadPcBudgetHistory(budgetId).catch(() => [])
           : Promise.resolve([]),
-        fetchActiveBudgets(),
+        fetchActiveBudgets(companyCode),
       ]);
+      // Pelengkap - kalau gagal, info lain tetap tampil.
+      const weekOutlooks = await fetchBudgetWeekOutlooks(
+        [...(budgetId ? [budgetId] : []), ...activeBudgets.map((b) => b.id)],
+        getDrawDate(String(neededDate).slice(0, 10)),
+        { docType: current.docType, id: current.id },
+      ).catch(() => new Map<number, BudgetWeekOutlook>());
       setData({
         budget,
         commitments,
         history,
+        weekOutlooks,
         otherBudgets: activeBudgets
           .filter((b) => b.id !== budgetId)
           .sort(
             (a, b) =>
-              Number(b.company_code === companyCode) -
-                Number(a.company_code === companyCode) ||
-              Number(b.current_budget) - Number(a.current_budget),
+              Number(isSameDepartment(b, department)) -
+                Number(isSameDepartment(a, department)) ||
+              a.year - b.year ||
+              getAvailableBudget(b) - getAvailableBudget(a),
           ),
       });
     } catch (err: any) {
@@ -197,10 +218,14 @@ export function PcBudgetInfoDialog({
       : current.amount;
   const thisAmount = currentAmount ?? 0;
   const remaining = budget ? Number(budget.current_budget) : 0;
-  const projected = sumMoney([remaining, -othersTotal, -thisAmount]);
-  // Porsi bar pemakaian sisa budget (antrean lain lalu dokumen ini).
+  const weekOutlook = budget ? data?.weekOutlooks.get(budget.id) : undefined;
+  // Tarikan yang belum dibayar belum mengurangi saldo.
+  const reserved = budget ? Number(budget.reserved_budget) || 0 : 0;
+  const available = budget ? getAvailableBudget(budget) : 0;
+  const projected = sumMoney([available, -othersTotal, -thisAmount]);
+  // Porsi bar pemakaian saldo yang masih bisa dipakai (antrean lain lalu dokumen ini).
   const pct = (n: number) =>
-    remaining > 0 ? Math.min(100, Math.max(0, (n / remaining) * 100)) : 0;
+    available > 0 ? Math.min(100, Math.max(0, (n / available) * 100)) : 0;
   const othersPct = pct(othersTotal);
   const thisPct = Math.min(100 - othersPct, pct(thisAmount));
 
@@ -278,7 +303,11 @@ export function PcBudgetInfoDialog({
                     <SummaryCard
                       label="Sisa Budget Saat Ini"
                       value={formatCurrency(remaining)}
-                      hint={`Budget awal ${formatCurrency(budget.initial_budget)}`}
+                      hint={
+                        reserved > 0
+                          ? `${formatCurrency(reserved)} menunggu dibayar Finance`
+                          : `Budget ${budget.year}: ${formatCurrency(budget.initial_budget)}`
+                      }
                     />
                     <SummaryCard
                       label="Antrean Dokumen Lain"
@@ -294,7 +323,7 @@ export function PcBudgetInfoDialog({
                       }
                       hint={
                         currentAmount == null
-                          ? "Tidak memotong budget lagi"
+                          ? "Tidak ada yang akan ditarik lagi"
                           : undefined
                       }
                     />
@@ -303,12 +332,25 @@ export function PcBudgetInfoDialog({
                       value={formatCurrency(projected)}
                       hint={
                         projected < 0
-                          ? `Kurang ${formatCurrency(-projected)} kalau semua ditarik`
-                          : "Setelah semua antrean & dokumen ini ditarik"
+                          ? `Kurang ${formatCurrency(-projected)} kalau semua dibayar`
+                          : "Setelah semua tarikan, antrean & dokumen ini dibayar"
                       }
                       tone={projected < 0 ? "danger" : "success"}
                     />
                   </div>
+
+                  {weekOutlook && (
+                    <p className="text-sm text-muted-foreground">
+                      Minggu tujuan {formatWeekRange(weekOutlook.week)}: budget{" "}
+                      {formatCurrency(weekOutlook.limit)}, sudah ditarik{" "}
+                      {formatCurrency(weekOutlook.drawn)}, antrean lain{" "}
+                      {formatCurrency(weekOutlook.queued)}, sisa{" "}
+                      <span className="font-medium text-foreground tabular-nums">
+                        {formatCurrency(Math.max(0, weekOutlook.available))}
+                      </span>
+                      .
+                    </p>
+                  )}
 
                   <div className="space-y-1.5">
                     <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
@@ -338,7 +380,7 @@ export function PcBudgetInfoDialog({
                         />
                         Dokumen ini
                       </span>
-                      <span>dari sisa {formatCurrency(remaining)}</span>
+                      <span>dari yang masih bisa dipakai {formatCurrency(available)}</span>
                     </div>
                   </div>
 
@@ -347,9 +389,9 @@ export function PcBudgetInfoDialog({
                       Antrean di Budget Ini ({queueRows.length})
                     </SectionTitle>
                     <p className="text-xs text-muted-foreground">
-                      Pengajuan/Voucher yang belum memotong budget (budget
-                      baru dipotong saat Tarik Dana). Voucher Approved
-                      dihitung sisa yang belum ditarik.
+                      Pengajuan/Voucher yang dananya belum ditarik. Voucher
+                      Approved dihitung sisa yang belum ditarik. Saldo budget
+                      baru berkurang saat Finance membayar tarikan.
                     </p>
                     <div className="overflow-x-auto rounded-md border">
                       <Table>
@@ -498,7 +540,7 @@ export function PcBudgetInfoDialog({
 
               <div className="space-y-2">
                 <SectionTitle>
-                  Budget Aktif Lain (
+                  Budget Aktif Lain di {companyCode} (
                   {data?.otherBudgets.length ?? 0})
                 </SectionTitle>
                 {(data?.otherBudgets ?? []).length === 0 ? (
@@ -513,7 +555,10 @@ export function PcBudgetInfoDialog({
                           <TableHead>Budget</TableHead>
                           <TableHead>Cakupan</TableHead>
                           <TableHead className="w-[140px] text-right">
-                            Sisa
+                            Sisa Minggu Tujuan
+                          </TableHead>
+                          <TableHead className="w-[140px] text-right">
+                            Sisa Tahunan
                           </TableHead>
                         </TableRow>
                       </TableHeader>
@@ -521,7 +566,7 @@ export function PcBudgetInfoDialog({
                         {data!.otherBudgets.map((b) => (
                           <TableRow key={b.id}>
                             <TableCell className="text-sm font-medium">
-                              {b.name}
+                              {b.name} {b.year}
                             </TableCell>
                             <TableCell className="text-xs text-muted-foreground">
                               {b.company_code ?? "-"}
@@ -531,6 +576,16 @@ export function PcBudgetInfoDialog({
                               {b.sites?.length ? b.sites.join(", ") : "Tanpa site"}
                             </TableCell>
                             <TableCell className="text-right text-sm font-semibold tabular-nums">
+                              {data!.weekOutlooks.has(b.id)
+                                ? formatCurrency(
+                                    Math.max(
+                                      0,
+                                      data!.weekOutlooks.get(b.id)!.available,
+                                    ),
+                                  )
+                                : "-"}
+                            </TableCell>
+                            <TableCell className="text-right text-sm tabular-nums">
                               {formatCurrency(b.current_budget)}
                             </TableCell>
                           </TableRow>

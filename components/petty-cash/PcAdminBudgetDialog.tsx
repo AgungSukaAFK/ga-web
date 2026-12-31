@@ -34,6 +34,8 @@ export interface PcAdminBudgetDoc {
   id: number;
   kode: string;
   companyCode: string;
+  department: string;
+  neededDate: string | Date;
   total: number;
   budget_id: number | null;
   budget_allocations?: PcBudgetAllocation[] | null;
@@ -59,8 +61,7 @@ export function PcAdminBudgetDialog({
           </DialogTitle>
           <DialogDescription>
             {doc.kode} - berlaku di status apa pun. Dana yang sudah ditarik ikut
-            dipindah: saldo kembali ke budget lama dan dipotong dari budget
-            baru.
+            dipindah dari budget lama ke budget baru.
           </DialogDescription>
         </DialogHeader>
         {/* Di-mount per buka, supaya form selalu mulai dari data terbaru. */}
@@ -128,6 +129,9 @@ function BudgetForm({
           onChange={setRows}
           total={doc.total}
           companyCode={doc.companyCode}
+          department={doc.department}
+          neededDate={String(doc.neededDate).slice(0, 10)}
+          doc={doc}
           alreadyUsed={used}
           disabled={saving}
         />

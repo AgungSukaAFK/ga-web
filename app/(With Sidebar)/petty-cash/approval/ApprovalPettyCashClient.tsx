@@ -1117,6 +1117,8 @@ export default function ApprovalPettyCashClient() {
                 allocations={getPcBudgetSplit(selectedPengajuan)}
                 deletedBudgetName={selectedPengajuan.budget_name_snapshot}
                 companyCode={selectedPengajuan.company_code}
+                department={selectedPengajuan.department}
+                neededDate={selectedPengajuan.needed_date}
                 current={{
                   docType: "pengajuan",
                   id: selectedPengajuan.id,
@@ -1141,6 +1143,11 @@ export default function ApprovalPettyCashClient() {
               budgetName={getPcBudgetName(selectedPengajuan)}
               budgetRemaining={getPcBudgetRemaining(selectedPengajuan)}
               budgetSplit={getPcBudgetSplit(selectedPengajuan)}
+              weekBudgetCheck={{
+                docType: "pengajuan",
+                id: selectedPengajuan.id,
+                budgetId: selectedPengajuan.budget_id,
+              }}
               budgetCheckAmount={pcBudgetCheckAmount(
                 "pengajuan",
                 selectedPengajuan,
@@ -1164,7 +1171,8 @@ export default function ApprovalPettyCashClient() {
                 docLabel="Pengajuan"
                 kode={selectedPengajuan.kode_pengajuan}
                 companyCode={selectedPengajuan.company_code}
-                showBudget
+                department={selectedPengajuan.department}
+                budgetDoc={{ docType: "pengajuan", id: selectedPengajuan.id }}
                 editInitial={{
                   needed_date: selectedPengajuan.needed_date,
                   week_of_month: selectedPengajuan.week_of_month,
@@ -1229,6 +1237,8 @@ export default function ApprovalPettyCashClient() {
                 allocations={getPcBudgetSplit(selectedVoucher)}
                 deletedBudgetName={selectedVoucher.budget_name_snapshot}
                 companyCode={selectedVoucher.company_code}
+                department={selectedVoucher.department}
+                neededDate={selectedVoucher.needed_date}
                 current={{
                   docType: "voucher",
                   id: selectedVoucher.id,
@@ -1256,6 +1266,11 @@ export default function ApprovalPettyCashClient() {
               budgetName={getPcBudgetName(selectedVoucher)}
               budgetRemaining={getPcBudgetRemaining(selectedVoucher)}
               budgetSplit={getPcBudgetSplit(selectedVoucher)}
+              weekBudgetCheck={{
+                docType: "voucher",
+                id: selectedVoucher.id,
+                budgetId: selectedVoucher.budget_id,
+              }}
               budgetVoucherId={selectedVoucher.id}
               budgetCheckAmount={pcBudgetCheckAmount("voucher", selectedVoucher)}
               budgetCheckLabel={
@@ -1280,7 +1295,8 @@ export default function ApprovalPettyCashClient() {
                 docLabel="Voucher"
                 kode={selectedVoucher.kode_voucher}
                 companyCode={selectedVoucher.company_code}
-                showBudget
+                department={selectedVoucher.department}
+                budgetDoc={{ docType: "voucher", id: selectedVoucher.id }}
                 paymentVoucherId={selectedVoucher.id}
                 editInitial={{
                   needed_date: selectedVoucher.needed_date,

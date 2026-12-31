@@ -14,9 +14,10 @@
 // lihat komentar PettyCashSubVoucherItem, type/index.ts. Pembuatan
 // sub-voucher SELALU lewat RPC create_petty_cash_sub_voucher (SECURITY
 // DEFINER) - satu transaksi yang atomically validasi sisa qty tiap item &
-// sisa Voucher & potong petty_cash_budget.current_budget, supaya dua tarikan
-// hampir bersamaan tidak bisa sama-sama lolos & berdua memotong lebih dari
-// yang tersedia.
+// sisa Voucher & memesan budgetnya (reserved_budget), supaya dua tarikan
+// hampir bersamaan tidak bisa sama-sama lolos & berdua memakai lebih dari
+// yang tersedia. Saldo (current_budget) baru dipotong saat Finance membayar
+// (0040_petty_cash_potong_saat_dibayar.sql).
 //
 // Sub-Voucher yang baru dibuat BELUM berarti dana diterima requester -
 // statusnya "Menunggu Pembayaran" sampai Finance approver (department
@@ -26,7 +27,7 @@
 // Overbook, default = rencana di Voucher) + rekening; bukti wajib utk
 // semua metode, termasuk Cash (lihat lib/pcPayment.ts).
 // "Dibatalkan" = Pengajuan-nya dibatalkan sebelum tarikan ini dibayar
-// (services/pettyCashPembatalanService.ts) - budget-nya sudah di-refund.
+// (services/pettyCashPembatalanService.ts) - saldo budget tidak terpotong.
 
 import { createClient } from "@/lib/supabase/client";
 import {

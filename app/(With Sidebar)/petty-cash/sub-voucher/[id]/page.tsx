@@ -320,7 +320,7 @@ function SubVoucherDetailContent({ id }: { id: string }) {
           {doc.status === "Dibatalkan" && (
             <p className="rounded-md border border-slate-300 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-200">
               Tarikan ini dibatalkan karena Pengajuan-nya dibatalkan sebelum
-              dibayar - nominalnya sudah dikembalikan ke budget.
+              dibayar, jadi saldo budget tidak terpotong.
             </p>
           )}
 

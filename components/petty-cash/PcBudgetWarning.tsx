@@ -1,9 +1,8 @@
 // src/components/petty-cash/PcBudgetWarning.tsx
 //
 // Peringatan RINGAN (tidak memblok apa pun) kalau nominal sebuah dokumen
-// Petty Cash melebihi sisa budget departemen saat ini. Budget baru dipotong
-// saat Tarik Dana (RPC create_petty_cash_sub_voucher, 0027) - di sana baru
-// ditolak keras. Pengajuan/Voucher sendiri tetap boleh dikirim & disetujui;
+// Petty Cash melebihi sisa budget departemen saat ini. Penolakan kerasnya
+// baru di Tarik Dana; saldonya sendiri dipotong saat Finance membayar (0040). Pengajuan/Voucher sendiri tetap boleh dikirim & disetujui;
 // peringatan ini supaya requester & approver tahu lebih awal.
 //
 // Dipakai di form Input Pengajuan, PcDocumentInfoPanel (detail + dialog
@@ -22,14 +21,14 @@ type CheckableDoc = {
 };
 
 /**
- * Nominal yang masih akan memotong budget, atau null kalau dokumen ini tidak
+ * Nominal yang masih akan ditarik dari budget, atau null kalau dokumen ini tidak
  * perlu dicek (sudah selesai/ditolak/dibatalkan, atau datanya tidak cukup):
  * - Pengajuan "In Approval": total pengajuan (setelah approve, pengecekan
  *   pindah ke Voucher-nya).
  * - Voucher "In Approval": total Voucher (belum ada tarikan).
  * - Voucher "Approved": sisa yang belum ditarik (total - tarikan yang tidak
  *   dibatalkan). Kalau sub-voucher tidak ikut di-join -> null, supaya tidak
- *   salah memperingatkan nominal yang budget-nya sudah terpotong.
+ *   salah memperingatkan nominal yang sudah ditarik.
  */
 export function pcBudgetCheckAmount(
   kind: "pengajuan" | "voucher",

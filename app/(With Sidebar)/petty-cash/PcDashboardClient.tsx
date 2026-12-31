@@ -20,6 +20,7 @@
 
 "use client";
 
+import { getBudgetYear } from "@/lib/pcBudgetPeriod";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "@/lib/toast";
@@ -223,7 +224,7 @@ export default function PcDashboardClient() {
           ? fetchSubVoucherPaymentQueue(currentProfile.company)
           : Promise.resolve([]),
         fetchPengembalianQueue(currentProfile),
-        fetchActiveBudgets(budgetCompanyFilter),
+        fetchActiveBudgets(budgetCompanyFilter, getBudgetYear()),
         adminGA ? fetchAllPengajuan() : Promise.resolve([]),
         adminGA ? fetchAllVouchers() : Promise.resolve([]),
         adminGA ? fetchAllDeklarasi() : Promise.resolve([]),

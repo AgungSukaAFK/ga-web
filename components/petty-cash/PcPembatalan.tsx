@@ -88,7 +88,7 @@ export function PcPembatalanStatus({
           {refunded > 0 && (
             <p className="text-xs">
               {formatCurrency(refunded)} dari tarikan yang belum dibayar
-              dikembalikan ke budget.
+              tidak jadi memotong budget.
             </p>
           )}
         </div>
@@ -165,7 +165,7 @@ export function PcAjukanPembatalanButton({
             <DialogDescription>
               {pengajuan.kode_pengajuan} - permintaan ini diproses Finance.
               Kalau disetujui, Pengajuan beserta Voucher & tarikan yang belum
-              dibayar ikut dibatalkan dan potongan budget-nya dikembalikan.
+              dibayar ikut dibatalkan dan tidak jadi memotong budget.
               Selama menunggu, Tarik Dana ditahan.
             </DialogDescription>
           </DialogHeader>

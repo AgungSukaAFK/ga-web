@@ -6,7 +6,7 @@
 // approver (department "Finance" + role "approver", atau admin) menyetujui
 // atau menolak dari halaman Approval Petty Cash (sesi "Permintaan
 // Pembatalan"). Disetujui = Pengajuan, Voucher aktif, & tarikan yang belum
-// dibayar jadi "Dibatalkan", potongan budget tarikan itu di-refund.
+// dibayar jadi "Dibatalkan", pesanan budget tarikan itu dilepas.
 //
 // Cuma boleh selama BELUM ADA tarikan yang dibayar Finance - dana yang sudah
 // cair diselesaikan lewat Deklarasi/Pengembalian Dana, bukan pembatalan.

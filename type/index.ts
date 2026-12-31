@@ -1344,6 +1344,7 @@ export interface PettyCashPengajuan {
     | {
         id: number;
         kode_voucher?: string;
+        needed_date?: string | Date;
         status?: string;
         created_at?: string | Date;
         total_amount?: number;
@@ -1451,7 +1452,8 @@ export interface PettyCashVoucher extends PcPaymentInfo {
 // `create_petty_cash_sub_voucher` (services/pettyCashSubVoucherService.ts),
 // TIDAK PERNAH lewat insert langsung - RPC itu yang atomically: (1)
 // validasi sisa Voucher (total_amount - SUM sub-voucher yang sudah ada)
-// cukup, (2) potong `petty_cash_budget.current_budget` departemen Voucher
+// cukup, (2) memesan nominalnya di budget Voucher (saldo baru dipotong saat
+// Finance membayar, 0040_petty_cash_potong_saat_dibayar.sql)
 // ybs (via budget_id yang disalin dari Pengajuan asalnya), gagal kalau sisa
 // budget tidak cukup atau budget 0. Satu Voucher boleh punya banyak sub-
 // voucher, asal totalnya tidak melebihi total_amount Voucher.
@@ -1489,7 +1491,7 @@ export interface PettyCashSubVoucher extends PcPaymentInfo {
   notes: string | null;
   // 'Menunggu Pembayaran' (baru ditarik, dana belum di-transfer Finance) ->
   // 'Selesai' (sudah dibayar) - atau 'Dibatalkan' kalau Pengajuan-nya
-  // dibatalkan sebelum dibayar (budget di-refund). Lihat
+  // dibatalkan sebelum dibayar (pesanan budget dilepas). Lihat
   // PC_SUB_VOUCHER_STATUS_OPTIONS, type/enum.ts. Deklarasi cuma boleh dibuat
   // dari Sub-Voucher berstatus 'Selesai' (fetchSubVouchersForDeklarasi,
   // services/pettyCashSubVoucherService.ts).
@@ -1608,7 +1610,7 @@ export interface PettyCashPengembalian {
 // (supabase/migrations/0015_petty_cash_revisi.sql). Requester mengajukan
 // pembatalan (request_petty_cash_pembatalan), Finance approver menyetujui
 // (approve_petty_cash_pembatalan - Pengajuan, Voucher aktif & tarikan yang
-// belum dibayar jadi "Dibatalkan", budget tarikan di-refund) atau menolak.
+// belum dibayar jadi "Dibatalkan", pesanan budget dilepas) atau menolak.
 // Cuma boleh selama BELUM ADA tarikan yang dibayar Finance.
 // ==========================================
 export interface PettyCashPembatalan {
@@ -1703,8 +1705,16 @@ export interface PettyCashBudget {
   // beda company yang kebetulan sama department+site-nya TIDAK berbagi
   // budget yang sama.
   company_code: string | null;
+  // Tahun budget (0037_petty_cash_budget_tahunan.sql).
+  year: number;
+  // Budget TAHUNAN. Bulanan & mingguan dihitung dari sini, tidak disimpan -
+  // lihat lib/pcBudgetPeriod.ts.
   initial_budget: number;
+  // Saldo - berkurang saat Finance MEMBAYAR tarikan (0040).
   current_budget: number;
+  // Sudah ditarik tapi belum dibayar. Yang masih bisa dipakai = lihat
+  // getAvailableBudget, lib/pcBudget.ts.
+  reserved_budget: number;
   is_active: boolean;
   created_at: string | Date;
   created_by: string | null;

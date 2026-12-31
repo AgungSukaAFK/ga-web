@@ -391,6 +391,8 @@ function VoucherDetailContent({ id }: { id: string }) {
                     id: doc.id,
                     kode: doc.kode_voucher,
                     companyCode: doc.company_code,
+                    department: doc.department,
+                    neededDate: doc.needed_date,
                     total: Number(doc.total_amount),
                     budget_id: doc.budget_id,
                     budget_allocations: doc.budget_allocations,
@@ -427,6 +429,8 @@ function VoucherDetailContent({ id }: { id: string }) {
                 allocations={getPcBudgetSplit(doc)}
                 deletedBudgetName={doc.budget_name_snapshot}
                 companyCode={doc.company_code}
+                department={doc.department}
+                neededDate={doc.needed_date}
                 current={{
                   docType: "voucher",
                   id: doc.id,
@@ -463,6 +467,11 @@ function VoucherDetailContent({ id }: { id: string }) {
             budgetSplit={getPcBudgetSplit(doc)}
             budgetVoucherId={doc.id}
             budgetCheckAmount={pcBudgetCheckAmount("voucher", doc)}
+            weekBudgetCheck={{
+              docType: "voucher",
+              id: doc.id,
+              budgetId: doc.budget_id,
+            }}
             budgetCheckLabel={doc.status === "Approved" ? "Sisa Voucher belum ditarik" : "Total Voucher"}
             penggunaBudgetName={doc.petty_cash_pengajuan?.pengguna_budget_nama}
             neededDate={doc.needed_date}
@@ -599,7 +608,8 @@ function VoucherDetailContent({ id }: { id: string }) {
                 docLabel="Voucher"
                 kode={doc.kode_voucher}
                 companyCode={doc.company_code}
-                showBudget
+                department={doc.department}
+                budgetDoc={{ docType: "voucher", id: doc.id }}
                 paymentVoucherId={doc.id}
                 editInitial={{
                   needed_date: doc.needed_date,

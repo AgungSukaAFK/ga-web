@@ -49,9 +49,25 @@ export const getPcBudgetRemaining = (
 ): number | null =>
   getPcBudgetSplit(doc) ? null : (doc?.petty_cash_budget?.current_budget ?? null);
 
+/**
+ * Saldo yang masih bisa dipakai: di luar tarikan yang menunggu dibayar
+ * (saldonya baru dipotong saat dibayar, 0040).
+ */
+export const getAvailableBudget = (budget: {
+  current_budget: number;
+  reserved_budget?: number;
+}): number =>
+  sumMoney([budget.current_budget, -(Number(budget.reserved_budget) || 0)]);
+
 // ==========================================
 // Form pembagian budget (PcBudgetAllocationEditor)
 // ==========================================
+
+/** Budget mencakup departemen dokumen - diutamakan saat memilih budget. */
+export const isSameDepartment = (
+  budget: { departments?: string[] | null },
+  department: string | null | undefined,
+): boolean => !!department && (budget.departments ?? []).includes(department);
 
 export interface PcBudgetRow {
   budget_id: number | null;
@@ -70,8 +86,10 @@ export const buildPcBudgetRows = (doc: {
   })) ?? [{ budget_id: doc.budget_id ?? null, amount: doc.total }];
 
 /**
- * Bagi `total` otomatis: tiap budget diisi sebatas saldonya, urut dari budget
- * utama. Kekurangan yang tidak tertutup saldo mana pun masuk budget terakhir.
+ * Bagi `total` otomatis: budget utama dulu, lalu budget tambahan berurutan,
+ * masing-masing sebatas yang tersedia (`balanceOf` = sisa budget MINGGUAN).
+ * Kekurangan yang tidak tertutup tetap di budget utama - ditarik bertahap di
+ * minggu berikutnya.
  */
 export const splitPcBudget = (
   rows: PcBudgetRow[],
@@ -79,15 +97,17 @@ export const splitPcBudget = (
   balanceOf: (budgetId: number) => number,
 ): PcBudgetRow[] => {
   let left = roundMoney(total);
-  return rows.map((row, i) => {
-    const isLast = i === rows.length - 1;
-    const balance = row.budget_id
-      ? Math.max(0, roundMoney(balanceOf(row.budget_id)))
+  const amounts = rows.map((row) => {
+    const amount = row.budget_id
+      ? Math.min(left, Math.max(0, roundMoney(balanceOf(row.budget_id))))
       : 0;
-    const amount = isLast ? left : Math.min(left, balance);
     left = sumMoney([left, -amount]);
-    return { ...row, amount };
+    return amount;
   });
+  return rows.map((row, i) => ({
+    ...row,
+    amount: i === 0 ? sumMoney([amounts[0], left]) : amounts[i],
+  }));
 };
 
 /** Pesan error pembagian budget, null kalau valid. */

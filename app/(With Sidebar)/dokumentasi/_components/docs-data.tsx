@@ -375,8 +375,10 @@ export const FLOWS: Record<FlowId, Flow> = {
             Petty Cash di bawah).
           </>,
           <>
-            Isi {b("Tanggal Dibutuhkan")} (tidak boleh tanggal lewat) dan{" "}
-            {b("Minggu ke-")} (minggu ini atau minggu depan di bulan berjalan).
+            Isi {b("Tanggal Dibutuhkan")} (paling cepat minggu depan).{" "}
+            {b("Minggu ke-")} otomatis mengikuti tanggal dan sama dengan
+            pembagian budget mingguan. Di akhir bulan, pilihannya lanjut ke
+            minggu pertama bulan berikutnya.
           </>,
           <>
             {b("Pengguna Budget")} defaultnya Anda sendiri. Hilangkan centang
@@ -398,6 +400,12 @@ export const FLOWS: Record<FlowId, Flow> = {
             kekurangannya. Peringatan ini {b("tidak memblokir")}: pengajuan
             tetap bisa dikirim, tapi dana hanya bisa ditarik sebatas sisa budget
             sampai budget ditambah GA/Admin.
+          </>,
+          <>
+            Peringatan yang sama muncul kalau {b("budget minggu tujuan")} sudah
+            habis atau tidak cukup, dihitung dari dana yang sudah ditarik dan
+            dokumen lain yang antre untuk minggu itu. Pengajuan tetap bisa
+            dikirim; pilih minggu lain atau tarik dana bertahap.
           </>,
         ],
         status: { to: "In Approval", domain: "pc" },
@@ -450,8 +458,12 @@ export const FLOWS: Record<FlowId, Flow> = {
           <>
             Budget kurang? Lewat {b("Edit & Setujui")}, approver Pengajuan maupun
             Voucher bisa mengganti budget atau menekan {b("Tambah Budget")}{" "}
-            untuk mengambil kekurangannya dari budget lain, termasuk company
-            lain. Nominal tiap budget diisi dan jumlahnya harus sama dengan
+            untuk mengambil kekurangannya dari budget lain. Utamakan budget
+            departemen yang sama; departemen lain boleh, tapi {b("company lain tidak bisa")}.
+            Yang diambil adalah {b("budget mingguan")} tiap budget di minggu
+            tujuan; kalau melebihi, muncul peringatan dan kelebihannya baru bisa
+            ditarik minggu berikutnya.
+            Nominal tiap budget diisi dan jumlahnya harus sama dengan
             total dokumen. Admin bisa mengubah budget kapan saja lewat Kontrol
             Admin di halaman detail.
           </>,
@@ -542,9 +554,21 @@ export const FLOWS: Record<FlowId, Flow> = {
         details: [
           <>Tarikan dipilih per barang/qty (boleh sebagian), bukan nominal bebas. Sisanya bisa ditarik lain kali.</>,
           <>
-            Nominal tarikan {b("langsung memotong Budget")} departemen. Tarikan
-            ditolak kalau sisa budget tidak cukup. Kurangi qty/barang supaya
+            Saldo Budget baru {b("berkurang saat Finance membayar")} tarikan.
+            Selama menunggu dibayar, nominalnya dipesan dulu, jadi tarikan
+            berikutnya ditolak kalau sisa budget di luar pesanan tidak cukup. Kurangi qty/barang supaya
             muat di sisa budget; sisanya bisa ditarik setelah budget ditambah.
+          </>,
+          <>
+            Budget tahunan dibagi rata 12 bulan, lalu dibagi 4 atau 5 minggu
+            (Senin-Minggu). Tarikan juga {b("ditolak kalau melewati budget minggu ini")};
+            tarik sebagian dulu, sisanya minggu depan. Sisa budget minggu lalu
+            tidak terbawa.
+          </>,
+          <>
+            Tarik Dana baru bisa {b("mulai minggu tujuan")} Voucher (minggu dari
+            Tanggal Dibutuhkan), tidak bisa lebih awal. Kalau terlambat, yang
+            dipakai budget minggu saat dana ditarik (bukan minggu dibayar).
           </>,
           <>Dialog Tarik Dana menampilkan metode pencairan yang akan dipakai Finance.</>,
           <>Tarikan baru belum berarti dana sudah diterima: statusnya Menunggu Pembayaran sampai Finance membayar.</>,
@@ -953,7 +977,7 @@ export const PC_RULES: PcRule[] = [
       <>Tombolnya ada di detail Pengajuan dan di modal &quot;Pengajuan Saya&quot;, selama Pengajuan masih In Approval/Approved dan {b("belum ada tarikan yang dibayar Finance")}.</>,
       <>Selama menunggu Finance, Tarik Dana, pembayaran tarikan, dan pembuatan Voucher baru ditahan.</>,
       <>Finance memproses di Approval Petty Cash → sesi &quot;Permintaan Pembatalan&quot;, lengkap dengan pratinjau dampaknya.</>,
-      <>Disetujui: Pengajuan, Voucher, dan tarikan yang belum dibayar menjadi {b("Dibatalkan")}, dan nominal tarikan itu otomatis dikembalikan ke Budget. Status Dibatalkan bersifat final.</>,
+      <>Disetujui: Pengajuan, Voucher, dan tarikan yang belum dibayar menjadi {b("Dibatalkan")}, dan nominal tarikan itu tidak jadi memotong Budget. Status Dibatalkan bersifat final.</>,
       <>Ditolak: alasan Finance tampil ke pemohon, Pengajuan berjalan seperti biasa, dan pemohon boleh mengajukan pembatalan lagi.</>,
       <>Dana yang sudah cair tidak bisa dibatalkan, tapi diselesaikan lewat Deklarasi + Pengembalian Dana.</>,
     ],
@@ -1067,10 +1091,10 @@ export const STATUS_GROUPS: {
     entries: [
       { status: "In Approval", domain: "pc", main: true, desc: "Pengajuan/Voucher/Deklarasi sedang dalam antrian persetujuan berurutan." },
       { status: "Approved", domain: "pc", main: true, desc: "Disetujui semua approver. Pengajuan → siap dibuatkan Voucher; Voucher → dana boleh ditarik; Deklarasi → tarikan itu tuntas." },
-      { status: "Menunggu Pembayaran", domain: "pc", main: true, desc: "Sub-Voucher (tarikan dana) baru dibuat dan budget sudah terpotong. Menunggu Finance mencairkan dana." },
+      { status: "Menunggu Pembayaran", domain: "pc", main: true, desc: "Sub-Voucher (tarikan dana) baru dibuat dan nominalnya dipesan di budget. Saldo budget baru berkurang setelah Finance mencairkan dana." },
       { status: "Selesai", domain: "pc", main: true, desc: "Sub-Voucher: sudah dibayar Finance dan boleh dideklarasikan. Voucher & Pengajuan: semua tarikan sudah dideklarasikan, disetujui, dan menutup nilai Voucher." },
       { status: "Rejected", domain: "pc", desc: "Ditolak salah satu approver (alasan dicatat di riwayat diskusi). Pengajuan, Voucher, dan Deklarasi yang ditolak bisa diajukan ulang." },
-      { status: "Dibatalkan", domain: "pc", desc: "Pembatalan disetujui Finance. Berlaku untuk Pengajuan, Voucher, dan tarikan yang belum dibayar (nominalnya sudah dikembalikan ke budget). Final, tidak bisa diproses lagi." },
+      { status: "Dibatalkan", domain: "pc", desc: "Pembatalan disetujui Finance. Berlaku untuk Pengajuan, Voucher, dan tarikan yang belum dibayar (tidak jadi memotong budget). Final, tidak bisa diproses lagi." },
       { status: "Menunggu Persetujuan", label: "Pembatalan: Menunggu Persetujuan", domain: "pc", desc: "Pemohon mengajukan pembatalan dan Finance belum memutuskan. Selama ini Tarik Dana & pembayaran ditahan." },
       { status: "Menunggu Konfirmasi", label: "Pengembalian: Menunggu Konfirmasi", domain: "pc", desc: "Pemohon mengembalikan sisa dana tarikan. Budget bertambah setelah Finance mengonfirmasi uangnya diterima. Kalau tarikannya memakai lebih dari satu budget, Finance, admin, atau GA memilih dana kembali ke budget mana." },
     ],
@@ -1148,7 +1172,7 @@ export const FAQS: { q: string; a: React.ReactNode; tags: RoleId[] }[] = [
   },
   {
     q: "Ada peringatan \"Budget tidak mencukupi\". Apa artinya?",
-    a: <>Total Pengajuan/Voucher (atau sisa Voucher yang belum ditarik) melebihi sisa budget departemen saat ini. Peringatan ini muncul saat membuat Pengajuan, di halaman detail, dan di dialog approval, tapi tidak memblokir: dokumen tetap bisa dikirim dan disetujui. Budget baru dipotong saat Tarik Dana, dan tarikan hanya bisa sebatas sisa budget. Minta GA/Admin menambah budget, atau tarik sebagian dulu.</>,
+    a: <>Total Pengajuan/Voucher (atau sisa Voucher yang belum ditarik) melebihi sisa budget departemen saat ini. Peringatan ini muncul saat membuat Pengajuan, di halaman detail, dan di dialog approval, tapi tidak memblokir: dokumen tetap bisa dikirim dan disetujui. Saldo budget baru berkurang saat Finance membayar, tapi tarikan hanya bisa sebatas sisa budget dan budget minggu berjalan. Minta GA/Admin menambah budget, atau tarik sebagian dulu.</>,
     tags: ["requester", "approver", "ga", "admin"],
   },
   {

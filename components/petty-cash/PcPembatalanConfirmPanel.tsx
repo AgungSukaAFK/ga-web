@@ -108,10 +108,10 @@ export function PcPembatalanConfirmPanel({
               <li>
                 {unpaid.length} tarikan belum dibayar (
                 {unpaid.map((sv) => sv.kode_sub_voucher).join(", ")}) ikut
-                dibatalkan, {formatCurrency(refund)} dikembalikan ke budget.
+                dibatalkan, {formatCurrency(refund)} tidak jadi memotong budget.
               </li>
             ) : (
-              <li>Belum ada tarikan dana - tidak ada budget yang perlu di-refund.</li>
+              <li>Belum ada tarikan dana.</li>
             )}
           </ul>
         </div>

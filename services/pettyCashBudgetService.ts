@@ -25,6 +25,15 @@ import {
 } from "@/type";
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import { roundMoney, sumMoney } from "@/lib/money";
+import {
+  addDays,
+  BudgetWeekOutlook,
+  buildWeekOutlook,
+  getBudgetYear,
+  getDrawDate,
+  getJakartaToday,
+  getWeekStart,
+} from "@/lib/pcBudgetPeriod";
 
 const supabase = createClient();
 
@@ -35,6 +44,7 @@ export const fetchBudgets = async (
   companyFilter: string | null,
   adminProfile: Profile | null,
   sort?: { column: string; ascending: boolean },
+  year?: number | null,
 ): Promise<{ data: PettyCashBudget[]; count: number }> => {
   const from = (page - 1) * limit;
   const to = from + limit - 1;
@@ -53,6 +63,8 @@ export const fetchBudgets = async (
   if (companyFilter) {
     query = query.eq("company_code", companyFilter);
   }
+
+  if (year) query = query.eq("year", year);
 
   // Filter berdasarkan perusahaan admin, kecuali admin LOURDES (sama pola
   // dengan fetchCostCenters, services/costCenterService.ts).
@@ -76,21 +88,25 @@ export const fetchBudgets = async (
 };
 
 /**
- * Budget aktif, opsional dibatasi satu company. Pilihan budget di approval
- * (PcBudgetAllocationEditor) sengaja lintas company, jadi tanpa filter.
+ * Budget aktif, opsional dibatasi satu company. Pilihan budget dokumen wajib
+ * dibatasi company dokumennya (0038_petty_cash_budget_satu_company.sql).
+ * Tanpa `year`: tahun berjalan & sesudahnya - budget tahun lama sudah tidak
+ * bisa ditarik.
  */
 export const fetchActiveBudgets = async (
   companyCode?: string | null,
+  year?: number,
 ): Promise<PettyCashBudget[]> => {
   let query = supabase
     .from("petty_cash_budget")
     .select("*")
     .eq("is_active", true);
   if (companyCode) query = query.eq("company_code", companyCode);
+  query = year ? query.eq("year", year) : query.gte("year", getBudgetYear());
 
-  const { data, error } = await query.order("department", {
-    ascending: true,
-  });
+  const { data, error } = await query
+    .order("year", { ascending: true })
+    .order("department", { ascending: true });
 
   if (error) throw error;
   return (data ?? []) as unknown as PettyCashBudget[];
@@ -104,12 +120,16 @@ export const fetchActiveBudgets = async (
  * kalau departemen requester ada di `departments` DAN site-nya ada di
  * `sites` - requester tanpa site cocok ke budget yang `sites`-nya kosong.
  * Trigger DB check_petty_cash_budget_scope menjamin maksimal satu budget
- * aktif per kombinasi. Null kalau belum ada (GA/Admin belum setup).
+ * aktif per kombinasi per tahun. Null kalau belum ada (GA/Admin belum setup).
+ *
+ * Tahun budget mengikuti `neededDate` ("YYYY-MM-DD"). Tanpa tanggal (cek
+ * kelayakan sebelum form diisi): budget terdekat mulai tahun berjalan.
  */
 export const resolveAutoBudget = async (
   department: string,
   site: string | null,
   companyCode: string,
+  neededDate?: string,
 ): Promise<PettyCashBudget | null> => {
   let query = supabase
     .from("petty_cash_budget")
@@ -118,8 +138,14 @@ export const resolveAutoBudget = async (
     .eq("company_code", companyCode)
     .eq("is_active", true);
   query = site ? query.contains("sites", [site]) : query.eq("sites", "{}");
+  query = neededDate
+    ? query.eq("year", getBudgetYear(neededDate))
+    : query.gte("year", getBudgetYear());
 
-  const { data, error } = await query.limit(1).maybeSingle();
+  const { data, error } = await query
+    .order("year", { ascending: true })
+    .limit(1)
+    .maybeSingle();
 
   if (error) throw error;
   return data as unknown as PettyCashBudget | null;
@@ -182,6 +208,8 @@ export const createBudget = async (
     departments: string[];
     sites: string[];
     company_code: string;
+    year: number;
+    /** Budget TAHUNAN - bulanan & mingguan dihitung (lib/pcBudgetPeriod.ts). */
     initial_budget: number;
   },
   adminUserId: string,
@@ -196,6 +224,7 @@ export const createBudget = async (
       departments: input.departments,
       sites: input.sites,
       company_code: input.company_code,
+      year: input.year,
       initial_budget: input.initial_budget,
       current_budget: input.initial_budget,
     })
@@ -204,15 +233,16 @@ export const createBudget = async (
 
   if (error) throw error;
 
-  await supabase.from("petty_cash_budget_history").insert({
+  const { error: historyError } = await supabase.from("petty_cash_budget_history").insert({
     budget_id: newBudget.id,
     ref_type: "initial",
     user_id: adminUserId,
     change_amount: newBudget.current_budget,
     previous_budget: 0,
     new_budget: newBudget.current_budget,
-    description: "Budget awal dibuat oleh GA/Admin",
+    description: `Budget tahunan ${input.year} dibuat oleh GA/Admin`,
   });
+  if (historyError) throw historyError;
 
   return newBudget as unknown as PettyCashBudget;
 };
@@ -253,44 +283,48 @@ export const updateBudgetScope = async (
   if (historyError) throw historyError;
 };
 
-/** "Edit/Top-up" - GA/Admin ubah initial & current budget, wajib isi alasan. */
-export const updateBudgetAmount = async (
+/**
+ * GA/Admin mengubah budget TAHUNAN, wajib isi alasan. Sisa budget ikut berubah
+ * sebesar selisihnya; bulanan & mingguan otomatis mengikuti karena dihitung
+ * dari nominal ini (update_petty_cash_budget_annual,
+ * 0037_petty_cash_budget_tahunan.sql).
+ */
+export const updateAnnualBudget = async (
   budgetId: number,
-  newInitialBudget: number,
-  newCurrentBudget: number,
-  adminUserId: string,
+  annualBudget: number,
   reason: string,
 ): Promise<void> => {
-  const { data: oldData, error: fetchError } = await supabase
-    .from("petty_cash_budget")
-    .select("current_budget")
-    .eq("id", budgetId)
-    .single();
-  if (fetchError) throw fetchError;
+  const { error } = await supabase.rpc("update_petty_cash_budget_annual", {
+    p_id: budgetId,
+    p_annual: annualBudget,
+    p_reason: reason,
+  });
+  if (error) throw error;
+};
 
-  const changeAmount = sumMoney([newCurrentBudget, -oldData.current_budget]);
+/** Pemakaian bersih satu budget di satu minggu (`week_start` = hari Senin). */
+export interface BudgetWeekUsage {
+  budget_id: number;
+  week_start: string;
+  /** Sudah dibayar Finance. */
+  used: number;
+  /** Sudah ditarik, menunggu dibayar. */
+  reserved: number;
+}
 
-  const { error: updateError } = await supabase
-    .from("petty_cash_budget")
-    .update({
-      initial_budget: newInitialBudget,
-      current_budget: newCurrentBudget,
-    })
-    .eq("id", budgetId);
-  if (updateError) throw updateError;
-
-  const { error: historyError } = await supabase
-    .from("petty_cash_budget_history")
-    .insert({
-      budget_id: budgetId,
-      ref_type: "adjustment",
-      user_id: adminUserId,
-      change_amount: changeAmount,
-      previous_budget: oldData.current_budget,
-      new_budget: newCurrentBudget,
-      description: `Penyesuaian GA/Admin: ${reason}`,
-    });
-  if (historyError) throw historyError;
+export const fetchBudgetWeekUsage = async (
+  budgetIds: number[],
+): Promise<BudgetWeekUsage[]> => {
+  if (budgetIds.length === 0) return [];
+  const { data, error } = await supabase.rpc("pc_budget_week_usage", {
+    p_budget_ids: budgetIds,
+  });
+  if (error) throw error;
+  return ((data ?? []) as BudgetWeekUsage[]).map((r) => ({
+    ...r,
+    used: Number(r.used),
+    reserved: Number(r.reserved),
+  }));
 };
 
 export const setBudgetActiveStatus = async (
@@ -311,7 +345,7 @@ export const setBudgetActiveStatus = async (
     .eq("id", budgetId);
   if (updateError) throw updateError;
 
-  await supabase.from("petty_cash_budget_history").insert({
+  const { error: historyError } = await supabase.from("petty_cash_budget_history").insert({
     budget_id: budgetId,
     ref_type: "deactivate",
     user_id: adminUserId,
@@ -322,6 +356,7 @@ export const setBudgetActiveStatus = async (
       ? "Budget diaktifkan oleh GA/Admin"
       : "Budget dinonaktifkan oleh GA/Admin",
   });
+  if (historyError) throw historyError;
 };
 
 /**
@@ -371,13 +406,19 @@ export const fetchBudgetsByIds = async (
   return (data ?? []) as unknown as PettyCashBudget[];
 };
 
-/** Jatah, pemakaian (tarikan), & saldo satu budget di sebuah Voucher. */
+/** Jatah, pemakaian (tarikan, dibayar atau belum), & saldo satu budget di sebuah Voucher. */
 export interface VoucherBudgetStatus {
   budget_id: number;
   name: string;
   allocated: number;
   used: number;
   current_budget: number;
+  /** Pesanan semua dokumen di budget ini: ditarik tapi belum dibayar. */
+  reserved: number;
+  year: number;
+  /** Batas & pemakaian (termasuk pesanan) di minggu berjalan, semua dokumen. */
+  week_limit: number;
+  week_used: number;
 }
 
 export const fetchVoucherBudgetStatus = async (
@@ -392,6 +433,9 @@ export const fetchVoucherBudgetStatus = async (
     allocated: Number(r.allocated),
     used: Number(r.used),
     current_budget: Number(r.current_budget),
+    reserved: Number(r.reserved),
+    week_limit: Number(r.week_limit),
+    week_used: Number(r.week_used),
   }));
 };
 
@@ -415,7 +459,7 @@ export const adminSetDocumentBudget = async (
   if (error) throw error;
 };
 
-/** Dokumen berjalan yang MASIH akan memotong sebuah budget (lihat fetchBudgetCommitments). */
+/** Dokumen berjalan yang MASIH akan menarik dana dari sebuah budget (lihat fetchBudgetCommitments). */
 export interface BudgetCommitment {
   docType: "pengajuan" | "voucher";
   id: number;
@@ -423,14 +467,14 @@ export interface BudgetCommitment {
   status: string;
   requesterName: string | null;
   createdAt: string;
-  // Nominal yang belum memotong budget: total Pengajuan/Voucher In Approval,
+  // Nominal yang belum ditarik: total Pengajuan/Voucher In Approval,
   // atau sisa belum ditarik Voucher Approved.
   amount: number;
 }
 
 /**
- * "Komitmen" sebuah budget - Pengajuan/Voucher yang belum memotong budget
- * tapi kemungkinan besar akan memotongnya saat Tarik Dana. Dipakai dialog
+ * "Komitmen" sebuah budget - Pengajuan/Voucher yang dananya belum ditarik
+ * tapi kemungkinan besar akan ditarik. Dipakai dialog
  * Info Budget di approval (PcBudgetInfoDialog.tsx) supaya approver bisa
  * menganalisa apakah sisa budget masih cukup utk semua yang sedang antre.
  *  - Pengajuan In Approval, atau Approved yang belum punya Voucher aktif
@@ -438,9 +482,8 @@ export interface BudgetCommitment {
  *    pakai budget lain kalau diganti approver Voucher).
  *  - Voucher In Approval (total) / Approved (sisa belum ditarik, 0 kalau
  *    sisanya sudah ditutup).
- * Budget baru benar-benar dipotong saat Tarik Dana
- * (create_petty_cash_sub_voucher), jadi tarikan yang sudah dibuat TIDAK
- * dihitung lagi di sini. Dokumen multi budget dihitung sebesar jatah budget
+ * Tarikan yang sudah dibuat TIDAK dihitung di sini: yang belum dibayar ada di
+ * `reserved_budget`, yang sudah dibayar memotong `current_budget`. Dokumen multi budget dihitung sebesar jatah budget
  * ini saja.
  */
 export const fetchBudgetCommitments = async (
@@ -547,5 +590,118 @@ export const fetchBudgetCommitments = async (
 
   return result.sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
+};
+
+/** Dokumen yang sedang dilihat - tidak dihitung sbg antrean. */
+export interface BudgetDocRef {
+  docType: "pengajuan" | "voucher";
+  id: number;
+}
+
+/**
+ * Kondisi budget mingguan beberapa budget di minggu tempat `date` berada:
+ * batas, yang sudah ditarik, & antrean dokumen lain untuk minggu itu. Dokumen
+ * yang minggunya sudah lewat tapi belum ditarik dihitung di minggu berjalan
+ * (getDrawDate). Aturan antreannya sama dengan fetchBudgetCommitments.
+ */
+export const fetchBudgetWeekOutlooks = async (
+  budgetIds: number[],
+  date: string,
+  exclude?: BudgetDocRef,
+): Promise<Map<number, BudgetWeekOutlook>> => {
+  const ids = [...new Set(budgetIds)];
+  if (ids.length === 0) return new Map();
+  const today = getJakartaToday();
+  const start = getWeekStart(date);
+  const end = addDays(start, 6);
+  // Minggu berjalan juga menanggung dokumen yang terlambat ditarik.
+  const from = start === getWeekStart(today) ? "2000-01-01" : start;
+
+  const [budgets, usage, pengajuan, vouchers] = await Promise.all([
+    fetchBudgetsByIds(ids),
+    fetchBudgetWeekUsage(ids),
+    fetchAllRows<any>(() =>
+      supabase
+        .from("petty_cash_pengajuan")
+        .select(
+          "id, status, total_amount, budget_id, budget_allocations, needed_date, petty_cash_voucher(status)",
+        )
+        .in("status", ["In Approval", "Approved"])
+        .gte("needed_date", from)
+        .lte("needed_date", end)
+        .order("id"),
+    ),
+    fetchAllRows<any>(() =>
+      supabase
+        .from("petty_cash_voucher")
+        .select(
+          "id, status, total_amount, budget_id, budget_allocations, closed_remainder, needed_date, petty_cash_sub_voucher(amount, status)",
+        )
+        .in("status", ["In Approval", "Approved"])
+        .gte("needed_date", from)
+        .lte("needed_date", end)
+        .order("id"),
+    ),
+  ]);
+
+  const queue: { budgetId: number; neededDate: string; amount: number }[] = [];
+  const addToQueue = (doc: any, usedOf: (budgetId: number) => number) => {
+    const shares: { budget_id: number | null; amount: number }[] =
+      doc.budget_allocations ?? [
+        { budget_id: doc.budget_id, amount: doc.total_amount },
+      ];
+    for (const share of shares) {
+      if (!share.budget_id || !ids.includes(share.budget_id)) continue;
+      const amount = sumMoney([share.amount, -usedOf(share.budget_id)]);
+      if (amount > 0)
+        queue.push({
+          budgetId: share.budget_id,
+          neededDate: getDrawDate(doc.needed_date, today),
+          amount,
+        });
+    }
+  };
+  const isExcluded = (docType: BudgetDocRef["docType"], id: number) =>
+    exclude?.docType === docType && exclude.id === id;
+
+  for (const pj of pengajuan) {
+    if (isExcluded("pengajuan", pj.id)) continue;
+    const related: { status: string }[] = [pj.petty_cash_voucher ?? []].flat();
+    // Sudah punya Voucher aktif: dihitung lewat Voucher-nya.
+    if (related.some((v) => v.status !== "Rejected" && v.status !== "Dibatalkan"))
+      continue;
+    addToQueue(pj, () => 0);
+  }
+  await Promise.all(
+    vouchers.map(async (v) => {
+      if (isExcluded("voucher", v.id) || v.closed_remainder) return;
+      if (v.status !== "Approved") return addToQueue(v, () => 0);
+      if (v.budget_allocations) {
+        const status = await fetchVoucherBudgetStatus(v.id);
+        return addToQueue(
+          v,
+          (id) => status.find((s) => s.budget_id === id)?.used ?? 0,
+        );
+      }
+      const drawn = sumMoney(
+        (v.petty_cash_sub_voucher ?? [])
+          .filter((sv: { status: string }) => sv.status !== "Dibatalkan")
+          .map((sv: { amount: number }) => sv.amount),
+      );
+      addToQueue(v, () => drawn);
+    }),
+  );
+
+  return new Map(
+    budgets.map((b) => [
+      b.id,
+      buildWeekOutlook(
+        b,
+        date,
+        usage.filter((u) => u.budget_id === b.id),
+        queue.filter((q) => q.budgetId === b.id),
+      ),
+    ]),
   );
 };

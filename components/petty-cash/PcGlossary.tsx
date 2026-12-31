@@ -70,7 +70,7 @@ export const PC_TERMS: Record<PcTermKey, { label: string; definition: string }> 
   pembatalan: {
     label: "Pembatalan",
     definition:
-      "Permintaan membatalkan Pengajuan (wajib alasan), disetujui Finance. Hanya bisa selama belum ada tarikan yang dibayar; tarikan yang belum dibayar ikut dibatalkan & budget-nya dikembalikan.",
+      "Permintaan membatalkan Pengajuan (wajib alasan), disetujui Finance. Hanya bisa selama belum ada tarikan yang dibayar; tarikan yang belum dibayar ikut dibatalkan & tidak memotong budget.",
   },
   eskalasi: {
     label: "Eskalasi",

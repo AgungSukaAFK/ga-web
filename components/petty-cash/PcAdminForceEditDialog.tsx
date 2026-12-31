@@ -32,13 +32,6 @@ import {
 } from "@/components/rich-mention-editor";
 import { parseRichValue, stringifyRichContent } from "@/lib/rich-content";
 import {
-  SearchableSelect,
-  SearchableSelectTrigger,
-  SearchableSelectValue,
-  SearchableSelectContent,
-  SearchableSelectItem,
-} from "@/components/ui/searchable-select";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -58,6 +51,7 @@ import {
 } from "@/lib/attachments";
 import { Attachment, PettyCashPengajuanItem } from "@/type";
 import { getLocalDateString } from "@/lib/utils";
+import { getWeekOfMonth } from "@/lib/weekOfMonth";
 import { formatMoneyNumber } from "@/lib/money";
 import { AlertTriangle, Loader2, ShieldAlert, X } from "lucide-react";
 
@@ -111,9 +105,6 @@ export function PcAdminForceEditDialog({
       ? new Date(initial.needed_date).toISOString().split("T")[0]
       : getLocalDateString(),
   );
-  const [weekOfMonth, setWeekOfMonth] = useState<number | null>(
-    initial.week_of_month ?? null,
-  );
   const [notes, setNotes] = useState(initial.notes ?? "");
   const notesEditorRef = useRef<RichMentionEditorHandle>(null);
   const [items, setItems] = useState<PettyCashPengajuanItem[]>(initial.items);
@@ -138,7 +129,6 @@ export function PcAdminForceEditDialog({
         ? new Date(initial.needed_date).toISOString().split("T")[0]
         : getLocalDateString(),
     );
-    setWeekOfMonth(initial.week_of_month ?? null);
     setNotes(initial.notes ?? "");
     setItems(initial.items);
     setAttachments(initial.attachments ?? []);
@@ -174,6 +164,8 @@ export function PcAdminForceEditDialog({
 
   const handleSubmit = async () => {
     if (items.length === 0) return toast.error("Minimal harus ada 1 barang.");
+    if (showNeededDate && !neededDate)
+      return toast.error("Tanggal Dibutuhkan wajib diisi.");
     if (items.some((it) => !it.part_name.trim()))
       return toast.error("Nama barang wajib diisi untuk semua baris.");
     if (items.some((it) => !it.qty || it.qty <= 0))
@@ -192,7 +184,9 @@ export function PcAdminForceEditDialog({
       await onSubmit(
         {
           needed_date: showNeededDate ? neededDate : undefined,
-          week_of_month: showNeededDate ? weekOfMonth : initial.week_of_month,
+          week_of_month: showNeededDate
+            ? getWeekOfMonth(neededDate)
+            : initial.week_of_month,
           site: site.trim() || null,
           company_code: companyCode.trim(),
           department: department.trim(),
@@ -275,21 +269,13 @@ export function PcAdminForceEditDialog({
               </div>
               <div className="space-y-2">
                 <Label>Minggu ke-</Label>
-                <SearchableSelect
-                  value={weekOfMonth ? String(weekOfMonth) : ""}
-                  onValueChange={(val) => setWeekOfMonth(Number(val))}
-                >
-                  <SearchableSelectTrigger>
-                    <SearchableSelectValue placeholder="Pilih minggu" />
-                  </SearchableSelectTrigger>
-                  <SearchableSelectContent>
-                    {[1, 2, 3, 4, 5].map((w) => (
-                      <SearchableSelectItem key={w} value={String(w)}>
-                        Minggu ke-{w}
-                      </SearchableSelectItem>
-                    ))}
-                  </SearchableSelectContent>
-                </SearchableSelect>
+                <Input
+                  readOnly
+                  disabled
+                  value={
+                    neededDate ? `Minggu ke-${getWeekOfMonth(neededDate)}` : "-"
+                  }
+                />
               </div>
             </div>
           )}

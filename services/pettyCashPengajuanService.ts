@@ -21,6 +21,8 @@ import {
 } from "@/type";
 import { resolvePcAutoTemplate } from "@/services/pcApprovalTemplateService";
 import { resolveAutoBudget } from "@/services/pettyCashBudgetService";
+import { getBudgetYear } from "@/lib/pcBudgetPeriod";
+import { getEarliestNeededDate, getWeekOfMonth } from "@/lib/weekOfMonth";
 import {
   getPcBudgetName,
   PcBudgetRow,
@@ -138,11 +140,9 @@ export const generatePengajuanCode = async (
 export interface CreatePengajuanPayload {
   company_code: string;
   department: string;
+  // Paling cepat minggu depan. week_of_month dihitung dari sini
+  // (lib/weekOfMonth.ts).
   needed_date: string;
-  // Minggu ke berapa (bulan berjalan) dana ini dibutuhkan - lihat
-  // lib/weekOfMonth.ts & InputPengajuanClient.tsx (cuma minggu ini/depan
-  // dalam bulan yang sama, tidak boleh minggu yang sudah lewat).
-  week_of_month: number;
   // Snapshot profiles.lokasi requester PAS submit - sama perlakuannya
   // dengan company/department yang juga dikirim dari form, bukan di-join
   // ulang belakangan.
@@ -204,12 +204,13 @@ export const checkPengajuanEligibility = async (
   site: string | null,
   companyCode: string,
   canEscalate = false,
+  neededDate?: string,
 ): Promise<PengajuanEligibility> => {
   const reasons: string[] = [];
 
   const [template, budget, pendingDeklarasi] = await Promise.all([
     resolvePcAutoTemplate(department, site, companyCode),
-    resolveAutoBudget(department, site, companyCode),
+    resolveAutoBudget(department, site, companyCode, neededDate),
     fetchPendingSubVouchers(userId),
   ]);
 
@@ -220,7 +221,7 @@ export const checkPengajuanEligibility = async (
   }
   if (!budget) {
     reasons.push(
-      `Departemen "${department}" (site "${site ?? "-"}", perusahaan "${companyCode}") belum memiliki Budget Petty Cash yang aktif. Hubungi GA/Admin untuk mengaturnya terlebih dahulu.`,
+      `Departemen "${department}" (site "${site ?? "-"}", perusahaan "${companyCode}") belum memiliki Budget Petty Cash ${getBudgetYear(neededDate)} yang aktif. Hubungi GA/Admin untuk mengaturnya terlebih dahulu.`,
     );
   }
   const pendingSubVoucherKodes = pendingDeklarasi.map(
@@ -255,6 +256,11 @@ export const createPettyCashPengajuan = async (
   if (payload.items.length === 0) {
     throw new Error("Minimal harus ada 1 barang di pengajuan.");
   }
+  if (payload.needed_date < getEarliestNeededDate()) {
+    throw new Error(
+      "Tanggal Dibutuhkan paling cepat minggu depan - minggu ini dan yang sudah lewat tidak bisa dipilih.",
+    );
+  }
 
   const { data: requester, error: requesterError } = await supabase
     .from("profiles")
@@ -270,6 +276,7 @@ export const createPettyCashPengajuan = async (
     payload.site,
     payload.company_code,
     canEscalate,
+    payload.needed_date,
   );
   if (!eligibility.eligible) {
     throw new Error(eligibility.reasons.join(" "));
@@ -304,6 +311,7 @@ export const createPettyCashPengajuan = async (
     payload.department,
     payload.site,
     payload.company_code,
+    payload.needed_date,
   );
   if (!budget) {
     throw new Error(
@@ -334,7 +342,7 @@ export const createPettyCashPengajuan = async (
       pengguna_budget_department: payload.pengguna_budget.department,
       is_eskalasi: payload.is_eskalasi,
       needed_date: payload.needed_date,
-      week_of_month: payload.week_of_month,
+      week_of_month: getWeekOfMonth(payload.needed_date),
       site: payload.site,
       notes: payload.notes,
       items: payload.items,
@@ -508,7 +516,7 @@ export const fetchPengajuanById = async (
     .select(
       `*, users_with_profiles:profiles!user_id(nama, email), petty_cash_budget(name, current_budget),
        petty_cash_pembatalan(*, processed_by_profile:profiles!processed_by(nama)),
-       petty_cash_voucher(id, kode_voucher, status, created_at, total_amount, budget_id, budget_name_snapshot, budget_allocations,
+       petty_cash_voucher(id, kode_voucher, status, created_at, needed_date, total_amount, budget_id, budget_name_snapshot, budget_allocations,
          petty_cash_budget(name, current_budget),
          petty_cash_sub_voucher(id, kode_sub_voucher, amount, status, created_at))`,
     )

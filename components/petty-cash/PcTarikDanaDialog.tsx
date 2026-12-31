@@ -39,7 +39,17 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { lineTotal, roundMoney, sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
 import { getPcBudgetSplit } from "@/lib/pcBudget";
-import { fetchVoucherBudgetStatus } from "@/services/pettyCashBudgetService";
+import {
+  addDays,
+  formatWeekRange,
+  getBudgetYear,
+  getJakartaToday,
+  getWeekStart,
+} from "@/lib/pcBudgetPeriod";
+import {
+  fetchVoucherBudgetStatus,
+  VoucherBudgetStatus,
+} from "@/services/pettyCashBudgetService";
 import { PettyCashVoucher } from "@/type";
 import {
   createSubVoucher,
@@ -73,6 +83,15 @@ export const canDrawVoucher = (
   !v.closed_remainder &&
   sumMoney([v.total_amount, -drawnOf(v)]) > 0 &&
   !getPendingPembatalan(pembatalan ?? v.petty_cash_pengajuan?.petty_cash_pembatalan);
+
+/** Senin minggu tujuan kalau Voucher belum waktunya ditarik, selain itu null. */
+export const getVoucherDrawStart = (
+  v: Pick<PettyCashVoucher, "needed_date">,
+): string | null => {
+  if (!v.needed_date) return null;
+  const start = getWeekStart(String(v.needed_date).slice(0, 10));
+  return start > getJakartaToday() ? start : null;
+};
 
 // Satu baris per item Voucher yang MASIH punya sisa qty (belum sepenuhnya
 // ditarik di sub-voucher lain). `qty` default full sisa begitu dicentang,
@@ -208,37 +227,47 @@ export function PcTarikDanaDialog({
   const remainingVoucher = voucher
     ? sumMoney([voucher.total_amount, -drawnOf(voucher)])
     : 0;
-  // Multi budget: yang bisa ditarik = jumlah min(sisa jatah, saldo) tiap budget.
-  const splitVoucherId = getPcBudgetSplit(voucher) ? voucher!.id : null;
-  const [splitAvailable, setSplitAvailable] = useState<number | null>(null);
+  // Yang bisa ditarik SEKARANG, sama dgn _pc_deduct_voucher_budget (0040):
+  // tiap budget sebatas saldo di luar tarikan yang menunggu dibayar, sisa budget mingguan, & (multi budget) jatahnya.
+  const voucherId = voucher?.id ?? null;
+  const isSplit = !!getPcBudgetSplit(voucher);
+  const [budgetStatus, setBudgetStatus] = useState<VoucherBudgetStatus[] | null>(
+    null,
+  );
   useEffect(() => {
-    setSplitAvailable(null);
-    if (!splitVoucherId) return;
+    setBudgetStatus(null);
+    if (!voucherId) return;
     let active = true;
-    fetchVoucherBudgetStatus(splitVoucherId)
-      .then((rows) => {
-        if (!active) return;
-        setSplitAvailable(
-          sumMoney(
-            rows.map((r) =>
-              Math.max(
-                0,
-                Math.min(sumMoney([r.allocated, -r.used]), r.current_budget),
-              ),
-            ),
-          ),
-        );
-      })
+    fetchVoucherBudgetStatus(voucherId)
+      .then((status) => active && setBudgetStatus(status))
       // Gagal dimuat: batasnya tetap dicek server saat Tarik Dana.
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [splitVoucherId]);
-  const remainingBudget = splitVoucherId
-    ? splitAvailable
+  }, [voucherId]);
+  const balanceOf = (r: VoucherBudgetStatus) => {
+    const free = sumMoney([r.current_budget, -r.reserved]);
+    return Math.max(
+      0,
+      isSplit ? Math.min(sumMoney([r.allocated, -r.used]), free) : free,
+    );
+  };
+  const waitingPayment = sumMoney((budgetStatus ?? []).map((r) => r.reserved));
+  const weekLeftOf = (r: VoucherBudgetStatus) =>
+    Math.max(0, sumMoney([r.week_limit, -r.week_used]));
+  const remainingBudget = budgetStatus?.length
+    ? sumMoney(budgetStatus.map(balanceOf))
     : (voucher?.petty_cash_budget?.current_budget ?? null);
-  const budgetLabel = splitVoucherId ? "budget yang ditetapkan" : "budget departemen";
+  const drawableNow = budgetStatus?.length
+    ? sumMoney(budgetStatus.map((r) => Math.min(balanceOf(r), weekLeftOf(r))))
+    : null;
+  const budgetYear = getBudgetYear();
+  const wrongYear = (budgetStatus ?? []).filter((r) => r.year !== budgetYear);
+  const budgetLabel = isSplit ? "budget yang ditetapkan" : "budget departemen";
+
+  // Baru bisa ditarik mulai minggu tujuan Voucher (0039).
+  const drawFrom = voucher ? getVoucherDrawStart(voucher) : null;
 
   const selectedRows = rows.filter((row) => row.checked && Number(row.qty) > 0);
   // Sama persis dgn hitungan server (0027: round(qty × unit_price, 3) per baris).
@@ -247,6 +276,8 @@ export function PcTarikDanaDialog({
   );
   const overBudget =
     remainingBudget != null && total > roundMoney(remainingBudget);
+  const overWeek =
+    !drawFrom && !overBudget && drawableNow != null && total > roundMoney(drawableNow);
   const hasInvalidQty = rows.some(isRowQtyInvalid);
 
   const handleSubmit = async () => {
@@ -264,6 +295,13 @@ export function PcTarikDanaDialog({
         `Total tarikan melebihi sisa ${budgetLabel} (${formatCurrency(
           remainingBudget ?? 0,
         )}). Kurangi qty/barang yang dipilih.`,
+      );
+    }
+    if (overWeek) {
+      return toast.error(
+        `Total tarikan melebihi budget minggu ini (sisa ${formatCurrency(
+          drawableNow ?? 0,
+        )}). Kurangi qty/barang, sisanya bisa ditarik minggu depan.`,
       );
     }
     const draws: SubVoucherDraw[] = selectedRows.map((row) => ({
@@ -307,7 +345,7 @@ export function PcTarikDanaDialog({
               .
             </DialogDescription>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <SummaryStat
               label="Total Voucher"
               value={formatCurrency(voucher?.total_amount ?? 0)}
@@ -323,10 +361,39 @@ export function PcTarikDanaDialog({
                 tone={overBudget ? "warn" : undefined}
               />
             )}
+            {!drawFrom && drawableNow != null && (
+              <SummaryStat
+                label="Bisa ditarik minggu ini"
+                value={formatCurrency(drawableNow)}
+                tone={overWeek || drawableNow <= 0 ? "warn" : undefined}
+              />
+            )}
           </div>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+          {drawFrom && (
+            <p className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+              Belum bisa ditarik. Dana ini dialokasikan untuk minggu{" "}
+              {formatWeekRange({ start: drawFrom, end: addDays(drawFrom, 6) })},
+              jadi Tarik Dana baru bisa mulai hari Senin minggu itu.
+            </p>
+          )}
+          {waitingPayment > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Sisa budget sudah dikurangi {formatCurrency(waitingPayment)} dari
+              tarikan yang masih menunggu dibayar Finance.
+            </p>
+          )}
+          {!drawFrom && wrongYear.length > 0 && (
+            <p className="flex items-start gap-2 rounded-md border border-destructive/40 p-3 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              Budget {wrongYear.map((r) => `${r.name} (${r.year})`).join(", ")}{" "}
+              tidak berlaku untuk minggu ini. Minta Admin mengganti budget
+              Voucher ini ke budget {budgetYear}.
+            </p>
+          )}
           {rows.length === 0 ? (
             <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
               Semua barang di Voucher ini sudah habis ditarik.
@@ -501,7 +568,7 @@ export function PcTarikDanaDialog({
             <p
               className={cn(
                 "text-xl font-bold tabular-nums",
-                overBudget ? "text-destructive" : "text-primary",
+                overBudget || overWeek ? "text-destructive" : "text-primary",
               )}
             >
               {formatCurrency(total)}
@@ -510,6 +577,12 @@ export function PcTarikDanaDialog({
               <p className="flex items-center gap-1 text-xs text-destructive">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
                 Melebihi sisa {budgetLabel}.
+              </p>
+            )}
+            {overWeek && (
+              <p className="flex items-center gap-1 text-xs text-destructive">
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                Melebihi budget minggu ini.
               </p>
             )}
           </div>
@@ -525,9 +598,11 @@ export function PcTarikDanaDialog({
               onClick={handleSubmit}
               disabled={
                 submitting ||
+                !!drawFrom ||
                 selectedRows.length === 0 ||
                 hasInvalidQty ||
-                overBudget
+                overBudget ||
+                overWeek
               }
             >
               {submitting ? (

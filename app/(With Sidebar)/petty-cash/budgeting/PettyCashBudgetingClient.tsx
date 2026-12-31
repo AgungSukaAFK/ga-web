@@ -63,13 +63,15 @@ import { PettyCashBudget, Profile } from "@/type";
 import {
   fetchBudgets,
   createBudget,
-  updateBudgetAmount,
+  updateAnnualBudget,
   updateBudgetScope,
   setBudgetActiveStatus,
   deleteBudget,
 } from "@/services/pettyCashBudgetService";
 import { PcAdminDeleteDialog } from "@/components/petty-cash/PcAdminDeleteDialog";
 import {
+  CalendarRange,
+  Copy,
   Loader2,
   Plus,
   Edit,
@@ -86,6 +88,14 @@ import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { ActiveFilter, FilterPanel } from "@/components/filter-panel";
 import { BudgetHistoryDialog } from "@/components/budget-history-dialog";
 import { loadPcBudgetHistory } from "@/lib/pcBudgetHistory";
+import { PcBudgetPeriodDialog } from "@/components/petty-cash/PcBudgetPeriodDialog";
+import {
+  buildBudgetMonths,
+  getBudgetYear,
+  getJakartaToday,
+  getWeeklyBudget,
+} from "@/lib/pcBudgetPeriod";
+import { sumMoney } from "@/lib/money";
 
 function BudgetDialog({
   open,
@@ -93,12 +103,15 @@ function BudgetDialog({
   onSave,
   adminUser,
   budget,
+  copyFrom,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: () => void;
   adminUser: User | null;
-  budget: PettyCashBudget | null; // null = Create, not null = Edit/Top-up
+  budget: PettyCashBudget | null; // null = Create, not null = Edit
+  // Create dgn isian awal dari budget ini, utk tahun berikutnya.
+  copyFrom: PettyCashBudget | null;
 }) {
   const isCreateMode = !budget;
   const [name, setName] = useState("");
@@ -106,28 +119,36 @@ function BudgetDialog({
   const [sites, setSites] = useState<string[]>([]);
   const [companyCode, setCompanyCode] = useState("");
   const [initialBudget, setInitialBudget] = useState(0);
-  const [newBudget, setNewBudget] = useState(0);
+  const [year, setYear] = useState(getBudgetYear);
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (budget) {
-      setName(budget.name);
-      setDepartments(budget.departments ?? []);
-      setSites(budget.sites ?? []);
-      setCompanyCode(budget.company_code || "");
-      setInitialBudget(budget.initial_budget);
-      setNewBudget(budget.current_budget);
+    const source = budget ?? copyFrom;
+    if (source) {
+      setName(source.name);
+      setDepartments(source.departments ?? []);
+      setSites(source.sites ?? []);
+      setCompanyCode(source.company_code || "");
+      setInitialBudget(Number(source.initial_budget));
+      setYear(budget ? source.year : source.year + 1);
     } else {
       setName("");
       setDepartments([]);
       setSites([]);
       setCompanyCode("");
       setInitialBudget(0);
-      setNewBudget(0);
+      setYear(getBudgetYear());
     }
     setReason("");
-  }, [budget, open]);
+  }, [budget, copyFrom, open]);
+
+  const months = buildBudgetMonths(initialBudget, year);
+  const weekly = months.flatMap((m) => m.weeks.map((w) => w.amount));
+  // Sisa budget setelah disimpan = sisa sekarang + selisih budget tahunan.
+  const nextRemaining = budget
+    ? sumMoney([budget.current_budget, initialBudget, -budget.initial_budget])
+    : null;
 
   const handleSubmit = async () => {
     if (!adminUser) {
@@ -140,16 +161,24 @@ function BudgetDialog({
     }
     // Budget lama tanpa site (utk requester yang belum punya site) boleh
     // tetap tanpa site; budget baru wajib pilih site.
-    if (sites.length === 0 && (isCreateMode || (budget?.sites ?? []).length > 0)) {
+    if (!(initialBudget > 0)) {
+      toast.error("Budget tahunan harus lebih dari 0.");
+      return;
+    }
+    if (nextRemaining != null && nextRemaining < Number(budget?.reserved_budget ?? 0)) {
+      toast.error(
+        "Budget tahunan lebih kecil dari yang sudah terpakai & menunggu dibayar.",
+      );
+      return;
+    }
+    if (sites.length === 0 && !copyFrom && (isCreateMode || (budget?.sites ?? []).length > 0)) {
       toast.error("Pilih minimal 1 site/lokasi.");
       return;
     }
     setLoading(true);
     try {
       if (budget) {
-        const amountChanged =
-          initialBudget !== budget.initial_budget ||
-          newBudget !== budget.current_budget;
+        const amountChanged = initialBudget !== Number(budget.initial_budget);
         if (amountChanged && !reason.trim()) {
           toast.error("Alasan penyesuaian budget wajib diisi.");
           setLoading(false);
@@ -159,13 +188,7 @@ function BudgetDialog({
         // sebelum nominal ikut berubah.
         await updateBudgetScope(budget, departments, sites, adminUser.id);
         if (amountChanged) {
-          await updateBudgetAmount(
-            budget.id,
-            initialBudget,
-            newBudget,
-            adminUser.id,
-            reason,
-          );
+          await updateAnnualBudget(budget.id, initialBudget, reason);
         }
         toast.success(`Budget "${budget.name}" berhasil diperbarui.`);
       } else {
@@ -180,11 +203,12 @@ function BudgetDialog({
             departments,
             sites,
             company_code: companyCode,
+            year,
             initial_budget: initialBudget,
           },
           adminUser.id,
         );
-        toast.success(`Budget "${name}" berhasil dibuat.`);
+        toast.success(`Budget "${name}" ${year} berhasil dibuat.`);
       }
       onSave();
       onOpenChange(false);
@@ -200,7 +224,11 @@ function BudgetDialog({
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isCreateMode ? "Buat Budget Baru" : `Edit/Top-up: ${budget?.name}`}
+            {isCreateMode
+              ? copyFrom
+                ? `Salin Budget ke ${year}`
+                : "Buat Budget Baru"
+              : `Edit Budget: ${budget?.name} ${budget?.year}`}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
@@ -211,7 +239,7 @@ function BudgetDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
               disabled={!isCreateMode}
-              placeholder="Ex: Budget GA Bulanan"
+              placeholder="Ex: Budget GA"
             />
           </div>
           <CheckboxGroupField
@@ -231,7 +259,7 @@ function BudgetDialog({
                 : undefined
             }
           />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label>Perusahaan</Label>
               <SearchableSelect
@@ -250,22 +278,81 @@ function BudgetDialog({
               </SearchableSelect>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="budget">
-                {isCreateMode ? "Initial Budget" : "Current Budget"}
-              </Label>
+              <Label>Tahun</Label>
+              <SearchableSelect
+                onValueChange={(v) => setYear(Number(v))}
+                value={String(year)}
+                disabled={!isCreateMode}
+              >
+                <SearchableSelectTrigger className="w-full">
+                  <SearchableSelectValue placeholder="Pilih Tahun..." />
+                </SearchableSelectTrigger>
+                <SearchableSelectContent>
+                  {[
+                    ...new Set([
+                      getBudgetYear(),
+                      getBudgetYear() + 1,
+                      year,
+                    ]),
+                  ]
+                    .sort()
+                    .map((y) => (
+                      <SearchableSelectItem key={y} value={String(y)}>
+                        {y}
+                      </SearchableSelectItem>
+                    ))}
+                </SearchableSelectContent>
+              </SearchableSelect>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="budget">Budget Tahunan</Label>
               <CurrencyInput
                 id="budget"
-                value={isCreateMode ? initialBudget : newBudget}
-                onValueChange={isCreateMode ? setInitialBudget : setNewBudget}
+                value={initialBudget}
+                onValueChange={setInitialBudget}
                 placeholder="Rp 0"
               />
             </div>
           </div>
+          <dl className="grid grid-cols-1 gap-2 rounded-md border bg-muted/30 p-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-xs text-muted-foreground">Per bulan</dt>
+              <dd className="font-semibold tabular-nums">
+                {formatCurrency(months[0].amount)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">
+                Per minggu (5 / 4 minggu)
+              </dt>
+              <dd className="font-semibold tabular-nums">
+                {formatCurrency(Math.min(...weekly))} -{" "}
+                {formatCurrency(Math.max(...weekly))}
+              </dd>
+            </div>
+            {nextRemaining != null && (
+              <div>
+                <dt className="text-xs text-muted-foreground">
+                  Sisa budget tahunan
+                </dt>
+                <dd
+                  className={cn(
+                    "font-semibold tabular-nums",
+                    nextRemaining < 0 && "text-destructive",
+                  )}
+                >
+                  {formatCurrency(nextRemaining)}
+                </dd>
+              </div>
+            )}
+          </dl>
           <p className="text-xs text-muted-foreground">
             Pengajuan dari requester yang departemen DAN site-nya tercentang
             di sini (dan perusahaannya sama) otomatis memakai budget ini.
             Satu kombinasi departemen + site hanya boleh dipakai satu budget
-            aktif.
+            aktif per tahun. Budget bulanan & mingguan otomatis mengikuti
+            budget tahunan, dan Tarik Dana ditolak kalau melewati budget
+            mingguan.
           </p>
           {!isCreateMode && (
             <div className="space-y-2">
@@ -366,6 +453,7 @@ function HistoryDialog({
 const DEFAULT_SORT = "department.asc";
 const SORTABLE_COLUMNS: Record<string, SortColumnConfig> = {
   name: { column: "name" },
+  year: { column: "year" },
   department: { column: "department" },
   site: { column: "site" },
   company_code: { column: "company_code" },
@@ -405,6 +493,7 @@ export function PettyCashBudgetingClientContent() {
   const searchTerm = searchParams.get("search") || "";
   const sortFilter = searchParams.get("sort") || DEFAULT_SORT;
   const companyFilter = searchParams.get("company") || "";
+  const yearFilter = searchParams.get("year") || "";
 
   // Push ke URL hanya dari ketikan user - lihat hooks/use-url-search-input.ts
   const [searchInput, setSearchInput, resetSearchInput] = useUrlSearchInput(
@@ -421,6 +510,10 @@ export function PettyCashBudgetingClientContent() {
     null,
   );
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [copySource, setCopySource] = useState<PettyCashBudget | null>(null);
+  const [periodTarget, setPeriodTarget] = useState<PettyCashBudget | null>(
+    null,
+  );
   const [deleteTarget, setDeleteTarget] = useState<PettyCashBudget | null>(
     null,
   );
@@ -490,6 +583,7 @@ export function PettyCashBudgetingClientContent() {
           companyFilter,
           profileData,
           resolveSort(sortFilter, SORTABLE_COLUMNS, DEFAULT_SORT),
+          Number(yearFilter) || null,
         );
         setData(budgetData);
         setTotalItems(count);
@@ -500,7 +594,7 @@ export function PettyCashBudgetingClientContent() {
       }
     }
     fetchData();
-  }, [s, currentPage, limit, searchTerm, sortFilter, companyFilter, router]);
+  }, [s, currentPage, limit, searchTerm, sortFilter, companyFilter, yearFilter, router]);
 
   useEffect(() => {
     loadData();
@@ -516,10 +610,18 @@ export function PettyCashBudgetingClientContent() {
 
   const handleOpenNew = () => {
     setSelectedBudget(null);
+    setCopySource(null);
+    setIsFormOpen(true);
+  };
+
+  const handleOpenCopy = (b: PettyCashBudget) => {
+    setSelectedBudget(null);
+    setCopySource(b);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (b: PettyCashBudget) => {
+    setCopySource(null);
     setSelectedBudget(b);
     setIsFormOpen(true);
   };
@@ -590,16 +692,31 @@ export function PettyCashBudgetingClientContent() {
       onRemove: () => handleFilterChange({ company: undefined }),
     });
 
+  if (yearFilter)
+    activeFilters.push({
+      key: "year",
+      label: "Tahun",
+      value: yearFilter,
+      onRemove: () => handleFilterChange({ year: undefined }),
+    });
+
+  const today = getJakartaToday();
+  const yearOptions = [-1, 0, 1].map((d) => String(getBudgetYear(today) + d));
+
   const clearFilters = () => {
     resetSearchInput();
-    handleFilterChange({ search: undefined, company: undefined });
+    handleFilterChange({
+      search: undefined,
+      company: undefined,
+      year: undefined,
+    });
   };
 
   return (
     <>
       <Content
         title="Budgeting Petty Cash"
-        description="Kelola budget per perusahaan untuk satu atau beberapa departemen & site - otomatis diterapkan ke Input Pengajuan baru sesuai requester."
+        description="Kelola budget tahunan per perusahaan untuk satu atau beberapa departemen & site - otomatis diterapkan ke Input Pengajuan baru sesuai requester."
         cardAction={
           <Button onClick={handleOpenNew}>
             <Plus className="mr-2 h-4 w-4" /> Tambah Budget
@@ -614,9 +731,30 @@ export function PettyCashBudgetingClientContent() {
             onChange={setSearchInput}
             searchableFields={SEARCH_FIELDS}
           />
-          {adminProfile?.company === "LOURDES" && (
-            <FilterPanel activeFilters={activeFilters} onReset={clearFilters}>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <FilterPanel activeFilters={activeFilters} onReset={clearFilters}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium">Tahun</label>
+                <SearchableSelect
+                  onValueChange={(value) =>
+                    handleFilterChange({
+                      year: value === "all" ? undefined : value,
+                    })
+                  }
+                  value={yearFilter || "all"}
+                >
+                  <SearchableSelectTrigger>
+                    <SearchableSelectValue placeholder="Filter tahun" />
+                  </SearchableSelectTrigger>
+                  <SearchableSelectContent>
+                    <SearchableSelectItem value="all">Semua Tahun</SearchableSelectItem>
+                    {yearOptions.map((y) => (
+                      <SearchableSelectItem key={y} value={y}>{y}</SearchableSelectItem>
+                    ))}
+                  </SearchableSelectContent>
+                </SearchableSelect>
+              </div>
+              {adminProfile?.company === "LOURDES" && (
                 <div className="flex flex-col gap-2">
                   <label className="text-sm font-medium">Perusahaan</label>
                   <SearchableSelect
@@ -638,9 +776,9 @@ export function PettyCashBudgetingClientContent() {
                     </SearchableSelectContent>
                   </SearchableSelect>
                 </div>
-              </div>
-            </FilterPanel>
-          )}
+              )}
+            </div>
+          </FilterPanel>
         </div>
 
         <StickyHeaderTable
@@ -653,6 +791,14 @@ export function PettyCashBudgetingClientContent() {
               onSortChange={(sort) => handleFilterChange({ sort })}
             >
               Nama
+            </SortableTableHead>
+              <SortableTableHead
+              sortKey="year"
+              currentSort={sortFilter}
+              onSortChange={(sort) => handleFilterChange({ sort })}
+              defaultDirection="desc"
+            >
+              Tahun
             </SortableTableHead>
               <SortableTableHead
               sortKey="department"
@@ -690,8 +836,10 @@ export function PettyCashBudgetingClientContent() {
               defaultDirection="desc"
               className="text-right"
             >
-              Initial Budget
+              Budget Tahunan
             </SortableTableHead>
+              <TableHead className="text-right">Bulanan</TableHead>
+              <TableHead className="text-right">Minggu Ini</TableHead>
               <SortableTableHead
               sortKey="current_budget"
               currentSort={sortFilter}
@@ -708,7 +856,7 @@ export function PettyCashBudgetingClientContent() {
           <TableBody>
             {loading || isPending ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center h-24">
+                <TableCell colSpan={11} className="text-center h-24">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                 </TableCell>
               </TableRow>
@@ -721,6 +869,7 @@ export function PettyCashBudgetingClientContent() {
                     <TableCell className={cn("font-medium", dimClass)}>
                       {item.name}
                     </TableCell>
+                    <TableCell className={dimClass}>{item.year}</TableCell>
                     <TableCell className={cn("max-w-[260px]", dimClass)}>
                       <ScopeChips values={item.departments} />
                     </TableCell>
@@ -744,18 +893,50 @@ export function PettyCashBudgetingClientContent() {
                     <TableCell className={cn("text-right", dimClass)}>
                       {formatCurrency(item.initial_budget)}
                     </TableCell>
+                    <TableCell className={cn("text-right", dimClass)}>
+                      {formatCurrency(
+                        buildBudgetMonths(
+                          Number(item.initial_budget),
+                          item.year,
+                        )[0].amount,
+                      )}
+                    </TableCell>
+                    <TableCell className={cn("text-right", dimClass)}>
+                      {item.year === getBudgetYear(today)
+                        ? formatCurrency(
+                            getWeeklyBudget(
+                              Number(item.initial_budget),
+                              item.year,
+                              today,
+                            ),
+                          )
+                        : "-"}
+                    </TableCell>
                     <TableCell
                       className={cn("text-right font-bold", dimClass)}
                     >
                       {formatCurrency(item.current_budget)}
+                      {Number(item.reserved_budget) > 0 && (
+                        <p className="text-xs font-normal text-muted-foreground">
+                          {formatCurrency(item.reserved_budget)} menunggu bayar
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <RowActionsMenu>
+                        <DropdownMenuItem onSelect={() => setPeriodTarget(item)}>
+                          <CalendarRange className="mr-2 h-4 w-4" /> Rincian
+                          Bulanan & Mingguan
+                        </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => handleOpenHistory(item)}>
                           <History className="mr-2 h-4 w-4" /> Riwayat
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => handleOpenEdit(item)}>
-                          <Edit className="mr-2 h-4 w-4" /> Edit/Top-up
+                          <Edit className="mr-2 h-4 w-4" /> Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => handleOpenCopy(item)}>
+                          <Copy className="mr-2 h-4 w-4" /> Salin ke{" "}
+                          {item.year + 1}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={togglingId === item.id}
@@ -796,7 +977,7 @@ export function PettyCashBudgetingClientContent() {
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={8} className="text-center h-24">
+                <TableCell colSpan={11} className="text-center h-24">
                   Belum ada budget - tambah budget pertama utk sebuah
                   departemen.
                 </TableCell>
@@ -832,6 +1013,12 @@ export function PettyCashBudgetingClientContent() {
         onSave={() => loadData()}
         adminUser={authUser}
         budget={selectedBudget}
+        copyFrom={copySource}
+      />
+
+      <PcBudgetPeriodDialog
+        budget={periodTarget}
+        onOpenChange={(open) => !open && setPeriodTarget(null)}
       />
 
       <PcAdminDeleteDialog

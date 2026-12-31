@@ -45,11 +45,11 @@ export const getPcDocTypeLabel = (docType: PcDocType): string =>
 export const getDeleteImpactWarning = (docType: PcDocType): string => {
   switch (docType) {
     case "pengajuan":
-      return "Menghapus Pengajuan ini AKAN IKUT MENGHAPUS Voucher turunannya (kalau sudah ada) beserta SELURUH Sub-Voucher (tarikan dana) & Deklarasi di bawahnya. Dana yang sudah ditarik lewat Sub-Voucher tersebut akan otomatis dikembalikan (refund) ke Budget terkait.";
+      return "Menghapus Pengajuan ini AKAN IKUT MENGHAPUS Voucher turunannya (kalau sudah ada) beserta SELURUH Sub-Voucher (tarikan dana) & Deklarasi di bawahnya. Tarikan yang sudah dibayar Finance akan otomatis dikembalikan (refund) ke Budget terkait.";
     case "voucher":
-      return "Menghapus Voucher ini AKAN IKUT MENGHAPUS SELURUH Sub-Voucher (tarikan dana) & Deklarasi turunannya. Dana yang sudah ditarik lewat Sub-Voucher tersebut akan otomatis dikembalikan (refund) ke Budget terkait. Pengajuan asalnya TIDAK ikut terhapus.";
+      return "Menghapus Voucher ini AKAN IKUT MENGHAPUS SELURUH Sub-Voucher (tarikan dana) & Deklarasi turunannya. Tarikan yang sudah dibayar Finance akan otomatis dikembalikan (refund) ke Budget terkait. Pengajuan asalnya TIDAK ikut terhapus.";
     case "sub_voucher":
-      return "Menghapus Sub-Voucher ini AKAN IKUT MENGHAPUS Deklarasi turunannya (kalau sudah ada). Nominal yang sudah ditarik akan otomatis dikembalikan (refund) ke Budget terkait. Kalau Voucher induknya sudah berstatus \"Selesai\", statusnya akan diturunkan lagi ke \"Approved\" karena siklus tarikan-nya jadi belum tuntas.";
+      return "Menghapus Sub-Voucher ini AKAN IKUT MENGHAPUS Deklarasi turunannya (kalau sudah ada). Kalau sudah dibayar Finance, nominalnya otomatis dikembalikan (refund) ke Budget terkait. Kalau Voucher induknya sudah berstatus \"Selesai\", statusnya akan diturunkan lagi ke \"Approved\" karena siklus tarikan-nya jadi belum tuntas.";
     case "deklarasi":
       return "Menghapus Deklarasi ini TIDAK mengembalikan dana apa pun (dana sudah ditarik di tahap Sub-Voucher, bukan di sini) - dipakai kalau requester perlu mengulang laporan pemakaian yang salah. Kalau Voucher induknya sudah berstatus \"Selesai\" karena Deklarasi ini, statusnya akan diturunkan lagi ke \"Approved\".";
   }

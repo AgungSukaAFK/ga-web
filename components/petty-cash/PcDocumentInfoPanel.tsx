@@ -30,6 +30,8 @@ import {
 } from "@/type";
 import { PcPaymentInfoView } from "./PcPaymentInfoView";
 import { PcBudgetWarning } from "./PcBudgetWarning";
+import { PcDocWeekBudgetWarning } from "@/components/petty-cash/PcWeekBudgetWarning";
+import type { BudgetDocRef } from "@/services/pettyCashBudgetService";
 import { PcBudgetSplitInfo } from "./PcBudgetSplitInfo";
 import { formatCurrency } from "@/lib/utils";
 import { getPcApprovalLevel } from "@/lib/pcApprovalFlow";
@@ -78,6 +80,8 @@ interface PcDocumentInfoPanelProps {
   requesterEmail?: string | null;
   department: string;
   companyCode: string;
+  /** Pengajuan/Voucher - memperingatkan kalau budget minggu tujuannya kurang. */
+  weekBudgetCheck?: BudgetDocRef & { budgetId: number | null };
   site?: string | null;
   budgetName?: string | null;
   budgetRemaining?: number | null;
@@ -129,6 +133,7 @@ export function PcDocumentInfoPanel({
   budgetVoucherId,
   budgetCheckAmount,
   budgetCheckLabel,
+  weekBudgetCheck,
   penggunaBudgetName,
   neededDate,
   weekOfMonth,
@@ -152,6 +157,17 @@ export function PcDocumentInfoPanel({
         budgetName={budgetName}
         amountLabel={budgetCheckLabel}
       />
+      {weekBudgetCheck?.budgetId &&
+        !budgetSplit &&
+        budgetCheckAmount != null &&
+        neededDate && (
+          <PcDocWeekBudgetWarning
+            doc={weekBudgetCheck}
+            budgetId={weekBudgetCheck.budgetId}
+            neededDate={String(neededDate).slice(0, 10)}
+            amount={budgetCheckAmount}
+          />
+        )}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 rounded-md border p-4 bg-muted/20">
         <InfoField
           icon={User}
@@ -215,6 +231,8 @@ export function PcDocumentInfoPanel({
           allocations={budgetSplit}
           voucherId={budgetVoucherId}
           checkBalance={budgetCheckAmount != null}
+          neededDate={neededDate ? String(neededDate).slice(0, 10) : null}
+          doc={weekBudgetCheck}
         />
       )}
 

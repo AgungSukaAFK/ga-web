@@ -352,6 +352,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
                           id: activeVoucher.id,
                           kode: activeVoucher.kode_voucher ?? "Voucher",
                           companyCode: doc.company_code,
+                          department: doc.department,
+                          neededDate: activeVoucher.needed_date ?? doc.needed_date,
                           total: Number(activeVoucher.total_amount),
                           budget_id: activeVoucher.budget_id ?? null,
                           budget_allocations: activeVoucher.budget_allocations,
@@ -361,6 +363,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
                           id: doc.id,
                           kode: doc.kode_pengajuan,
                           companyCode: doc.company_code,
+                          department: doc.department,
+                          neededDate: doc.needed_date,
                           total: Number(doc.total_amount),
                           budget_id: doc.budget_id,
                           budget_allocations: doc.budget_allocations,
@@ -398,6 +402,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
                 allocations={getPcBudgetSplit(doc)}
                 deletedBudgetName={doc.budget_name_snapshot}
                 companyCode={doc.company_code}
+                department={doc.department}
+                neededDate={doc.needed_date}
                 current={{
                   docType: "pengajuan",
                   id: doc.id,
@@ -423,6 +429,11 @@ function PengajuanDetailContent({ id }: { id: string }) {
             budgetRemaining={getPcBudgetRemaining(doc)}
             budgetSplit={getPcBudgetSplit(doc)}
             budgetCheckAmount={pcBudgetCheckAmount("pengajuan", doc)}
+            weekBudgetCheck={{
+              docType: "pengajuan",
+              id: doc.id,
+              budgetId: doc.budget_id,
+            }}
             penggunaBudgetName={doc.pengguna_budget_nama}
             neededDate={doc.needed_date}
             weekOfMonth={doc.week_of_month}
@@ -443,7 +454,8 @@ function PengajuanDetailContent({ id }: { id: string }) {
                 docLabel="Pengajuan"
                 kode={doc.kode_pengajuan}
                 companyCode={doc.company_code}
-                showBudget
+                department={doc.department}
+                budgetDoc={{ docType: "pengajuan", id: doc.id }}
                 editInitial={{
                   needed_date: doc.needed_date,
                   week_of_month: doc.week_of_month,
