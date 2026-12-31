@@ -163,3 +163,11 @@ export const buildWeekOutlook = (
     available: sumMoney([limit, -drawn, -queued]),
   };
 };
+
+/** Pemakaian per minggu sebuah budget, key = tanggal Senin. */
+export type WeekUsageMap = Map<string, { used: number; reserved: number }>;
+
+export const sumWeekUsage = (usage: WeekUsageMap, weekStarts: string[]) => ({
+  used: sumMoney(weekStarts.map((w) => usage.get(w)?.used ?? 0)),
+  reserved: sumMoney(weekStarts.map((w) => usage.get(w)?.reserved ?? 0)),
+});

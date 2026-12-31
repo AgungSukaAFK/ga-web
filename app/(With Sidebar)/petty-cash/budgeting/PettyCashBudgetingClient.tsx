@@ -13,7 +13,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useState, useTransition } from "react";
 import { Content } from "@/components/content";
 import { ListSearchInput } from "@/components/list-search-input";
 import { RowActionsMenu } from "@/components/row-actions-menu";
@@ -62,6 +62,7 @@ import { toast } from "@/lib/toast";
 import { PettyCashBudget, Profile } from "@/type";
 import {
   fetchBudgets,
+  fetchBudgetWeekUsage,
   createBudget,
   updateAnnualBudget,
   updateBudgetScope,
@@ -88,12 +89,13 @@ import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { ActiveFilter, FilterPanel } from "@/components/filter-panel";
 import { BudgetHistoryDialog } from "@/components/budget-history-dialog";
 import { loadPcBudgetHistory } from "@/lib/pcBudgetHistory";
+import { PcBudgetCurrentPeriod } from "@/components/petty-cash/PcBudgetCurrentPeriod";
 import { PcBudgetPeriodDialog } from "@/components/petty-cash/PcBudgetPeriodDialog";
 import {
   buildBudgetMonths,
   getBudgetYear,
   getJakartaToday,
-  getWeeklyBudget,
+  WeekUsageMap,
 } from "@/lib/pcBudgetPeriod";
 import { sumMoney } from "@/lib/money";
 
@@ -475,6 +477,10 @@ export function PettyCashBudgetingClientContent() {
   const searchParams = useSearchParams();
 
   const [data, setData] = useState<PettyCashBudget[]>([]);
+  // Pemakaian mingguan per budget id, dimuat setelah tabelnya tampil.
+  const [weekUsage, setWeekUsage] = useState<Map<number, WeekUsageMap>>(
+    new Map(),
+  );
   const [totalItems, setTotalItems] = useState(0);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -587,6 +593,29 @@ export function PettyCashBudgetingClientContent() {
         );
         setData(budgetData);
         setTotalItems(count);
+        const ids = budgetData.map((b) => b.id);
+        fetchBudgetWeekUsage(ids)
+          .then((rows) =>
+            setWeekUsage(
+              (prev) =>
+                new Map([
+                  ...prev,
+                  ...ids.map((id): [number, WeekUsageMap] => [
+                    id,
+                    new Map(
+                      rows
+                        .filter((r) => r.budget_id === id)
+                        .map((r) => [r.week_start, r]),
+                    ),
+                  ]),
+                ]),
+            ),
+          )
+          .catch((err: any) =>
+            toast.error("Gagal memuat pemakaian budget", {
+              description: err.message,
+            }),
+          );
       } catch (err: any) {
         toast.error("Gagal memuat budget", { description: err.message });
       } finally {
@@ -838,8 +867,6 @@ export function PettyCashBudgetingClientContent() {
             >
               Budget Tahunan
             </SortableTableHead>
-              <TableHead className="text-right">Bulanan</TableHead>
-              <TableHead className="text-right">Minggu Ini</TableHead>
               <SortableTableHead
               sortKey="current_budget"
               currentSort={sortFilter}
@@ -856,7 +883,7 @@ export function PettyCashBudgetingClientContent() {
           <TableBody>
             {loading || isPending ? (
               <TableRow>
-                <TableCell colSpan={11} className="text-center h-24">
+                <TableCell colSpan={9} className="text-center h-24">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                 </TableCell>
               </TableRow>
@@ -865,9 +892,20 @@ export function PettyCashBudgetingClientContent() {
                 const isInactive = item.is_active === false;
                 const dimClass = isInactive ? "opacity-50" : "";
                 return (
-                  <TableRow key={item.id}>
+                  <Fragment key={item.id}>
+                  <TableRow
+                    className="cursor-pointer border-b-0"
+                    onClick={() => setPeriodTarget(item)}
+                  >
                     <TableCell className={cn("font-medium", dimClass)}>
-                      {item.name}
+                      {/* Klik ikut ditangani baris; tombol utk keyboard. */}
+                      <button
+                        type="button"
+                        className="text-left hover:underline"
+                        aria-label={`Detail budget ${item.name}`}
+                      >
+                        {item.name}
+                      </button>
                     </TableCell>
                     <TableCell className={dimClass}>{item.year}</TableCell>
                     <TableCell className={cn("max-w-[260px]", dimClass)}>
@@ -893,25 +931,6 @@ export function PettyCashBudgetingClientContent() {
                     <TableCell className={cn("text-right", dimClass)}>
                       {formatCurrency(item.initial_budget)}
                     </TableCell>
-                    <TableCell className={cn("text-right", dimClass)}>
-                      {formatCurrency(
-                        buildBudgetMonths(
-                          Number(item.initial_budget),
-                          item.year,
-                        )[0].amount,
-                      )}
-                    </TableCell>
-                    <TableCell className={cn("text-right", dimClass)}>
-                      {item.year === getBudgetYear(today)
-                        ? formatCurrency(
-                            getWeeklyBudget(
-                              Number(item.initial_budget),
-                              item.year,
-                              today,
-                            ),
-                          )
-                        : "-"}
-                    </TableCell>
                     <TableCell
                       className={cn("text-right font-bold", dimClass)}
                     >
@@ -922,11 +941,14 @@ export function PettyCashBudgetingClientContent() {
                         </p>
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell
+                      className="text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <RowActionsMenu>
                         <DropdownMenuItem onSelect={() => setPeriodTarget(item)}>
-                          <CalendarRange className="mr-2 h-4 w-4" /> Rincian
-                          Bulanan & Mingguan
+                          <CalendarRange className="mr-2 h-4 w-4" /> Detail
+                          Budget
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => handleOpenHistory(item)}>
                           <History className="mr-2 h-4 w-4" /> Riwayat
@@ -973,11 +995,26 @@ export function PettyCashBudgetingClientContent() {
                       </RowActionsMenu>
                     </TableCell>
                   </TableRow>
+                  <TableRow
+                    className="cursor-pointer"
+                    onClick={() => setPeriodTarget(item)}
+                  >
+                    <TableCell
+                      colSpan={9}
+                      className={cn("whitespace-normal bg-muted/30 pl-6", dimClass)}
+                    >
+                      <PcBudgetCurrentPeriod
+                        budget={item}
+                        usage={weekUsage.get(item.id)}
+                      />
+                    </TableCell>
+                  </TableRow>
+                  </Fragment>
                 );
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={11} className="text-center h-24">
+                <TableCell colSpan={9} className="text-center h-24">
                   Belum ada budget - tambah budget pertama utk sebuah
                   departemen.
                 </TableCell>

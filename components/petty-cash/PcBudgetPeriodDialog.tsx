@@ -1,7 +1,7 @@
 // src/components/petty-cash/PcBudgetPeriodDialog.tsx
 //
-// Rincian Budget Petty Cash tahunan -> bulanan -> mingguan beserta
-// pemakaiannya (halaman Budgeting). Nominalnya dihitung dari budget tahunan,
+// Detail Budget Petty Cash (halaman Budgeting): cakupan, saldo, & rincian
+// tahunan -> bulanan -> mingguan beserta pemakaiannya. Nominalnya dihitung dari budget tahunan,
 // lihat lib/pcBudgetPeriod.ts.
 
 "use client";
@@ -29,6 +29,8 @@ import {
   formatWeekRange,
   getJakartaToday,
   getWeekStart,
+  sumWeekUsage,
+  WeekUsageMap,
 } from "@/lib/pcBudgetPeriod";
 import { sumMoney } from "@/lib/money";
 import { toast } from "@/lib/toast";
@@ -36,9 +38,6 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { fetchBudgetWeekUsage } from "@/services/pettyCashBudgetService";
 import { PettyCashBudget } from "@/type";
 import { Loader2 } from "lucide-react";
-
-type WeekUsage = { used: number; reserved: number };
-const NO_USAGE: WeekUsage = { used: 0, reserved: 0 };
 
 export function PcBudgetPeriodDialog({
   budget,
@@ -48,9 +47,7 @@ export function PcBudgetPeriodDialog({
   budget: PettyCashBudget | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [usage, setUsage] = useState<Map<string, WeekUsage> | null>(
-    null,
-  );
+  const [usage, setUsage] = useState<WeekUsageMap | null>(null);
   const budgetId = budget?.id ?? null;
 
   useEffect(() => {
@@ -78,7 +75,7 @@ export function PcBudgetPeriodDialog({
     : [];
   const currentWeek = getWeekStart(getJakartaToday());
 
-  const amountCells = (amount: number, used: WeekUsage | null) => {
+  const amountCells = (amount: number, used: { used: number; reserved: number } | null) => {
     const left = used && sumMoney([amount, -used.used, -used.reserved]);
     return (
       <>
@@ -109,16 +106,43 @@ export function PcBudgetPeriodDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {budget?.name} {budget?.year}
+            {budget?.is_active === false && (
+              <Badge variant="secondary">Nonaktif</Badge>
+            )}
             {budget && !usage && <Loader2 className="h-4 w-4 animate-spin" />}
           </DialogTitle>
           <DialogDescription>
-            Budget tahunan {formatCurrency(budget?.initial_budget ?? 0)} dibagi
-            rata 12 bulan, lalu dibagi jumlah minggu tiap bulan. Minggu dihitung
-            Senin-Minggu dan masuk ke bulan tempat hari Seninnya. Tarik Dana
-            ditolak kalau melewati budget mingguan. Terpakai = sudah dibayar
-            Finance, dicatat di minggu dananya ditarik.
+            {budget?.company_code ?? "-"} · Departemen:{" "}
+            {budget?.departments?.join(", ") || "-"} · Site:{" "}
+            {budget?.sites?.join(", ") || "Tanpa site"}
           </DialogDescription>
         </DialogHeader>
+        {budget && (
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: "Budget Tahunan", value: budget.initial_budget },
+              {
+                label: "Terpakai",
+                value: sumMoney([budget.initial_budget, -budget.current_budget]),
+              },
+              { label: "Menunggu Bayar", value: budget.reserved_budget ?? 0 },
+              { label: "Sisa Budget", value: budget.current_budget },
+            ].map((s) => (
+              <div key={s.label} className="rounded-lg border p-3">
+                <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                <dd className="font-semibold tabular-nums">
+                  {formatCurrency(s.value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Terpakai = sudah dibayar Finance, dicatat di minggu dananya ditarik.
+          Sisa Budget di atas belum dikurangi yang menunggu bayar, sisa per
+          bulan & minggu di bawah sudah. Minggu dihitung Senin-Minggu dan masuk
+          ke bulan tempat hari Seninnya.
+        </p>
         <div className="overflow-x-auto rounded-md border">
           <Table>
             <TableHeader>
@@ -141,14 +165,7 @@ export function PcBudgetPeriodDialog({
                   </TableCell>
                   {amountCells(
                     m.amount,
-                    usage && {
-                      used: sumMoney(
-                        m.weeks.map((w) => usage.get(w.start)?.used ?? 0),
-                      ),
-                      reserved: sumMoney(
-                        m.weeks.map((w) => usage.get(w.start)?.reserved ?? 0),
-                      ),
-                    },
+                    usage && sumWeekUsage(usage, m.weeks.map((w) => w.start)),
                   )}
                 </TableRow>
                 {m.weeks.map((w) => (
@@ -169,7 +186,7 @@ export function PcBudgetPeriodDialog({
                     </TableCell>
                     {amountCells(
                       w.amount,
-                      usage && (usage.get(w.start) ?? NO_USAGE),
+                      usage && sumWeekUsage(usage, [w.start]),
                     )}
                   </TableRow>
                 ))}
